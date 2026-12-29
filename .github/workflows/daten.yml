@@ -19,7 +19,7 @@ concurrency:
 jobs:
   daten:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15 # normal ist eine Minute
     steps:
       - uses: actions/checkout@v7
         with:
