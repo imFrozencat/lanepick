@@ -26,3 +26,45 @@ export function rate(id, { champ, own = [], tags, score = null, scored = false }
   return { id, score: clamp(Math.round(base + plus * (miss.length ? 0.4 : 1)), 1, 100), ok, miss, with: with_, safe, known };
 }
 export const word = (s) => (s >= 85 ? "Perfekt" : s >= 70 ? "Sehr gut" : s >= 55 ? "Gut" : s >= 40 ? "Geht" : "Eher nicht");
+
+// ---------- Item-Build passend zu den Augments ----------
+const WEIGHT = { Burn: 12, Crit: 11, "Auto-Attacks": 10, Slows: 9, Heal: 9, Aktiv: 12, Shields: 7, Tankiness: 7, Skills: 6, Mana: 5, AP: 4, AD: 4 };
+// Augments, deren Wirkung direkt an einem Item-Wert hängt, auch wenn der sonst nicht zum Champion gehört.
+const WANTS = { 2: ["Aktiv"], 1002: ["Aktiv"], 3059: ["Mana"], 3063: ["Tankiness"] };
+// OP.GG nennt teils die fertig gestapelte Form. Kaufen kann man nur das Item davor.
+const BUY = { 3121: 3119, 3040: 3003, 3042: 3004 };
+const NEEDS = ["AP", "AD", "Crit", "Auto-Attacks"];
+
+// base: üblicher Build in Kaufreihenfolge. pool: erlaubte Item-IDs. boots bleibt immer drin.
+export function buildFor({ champ, own = [], base, pool, tags, boots = null, size = 6 }) {
+  const fit = tags.champs[champ] || [], usual = [...new Set(base.map((x) => BUY[x] || x))].filter((x) => x !== boots && tags.items[x]);
+  const rows = [...new Set([...usual, ...pool])].filter((x) => x !== boots).map((id) => {
+    const [th = [], group = ""] = tags.items[id] || [], at = usual.indexOf(id), why = [];
+    let s = at >= 0 ? 80 - at * 5 : 48, named = false;
+    if (at < 0) {
+      if (NEEDS.some((t) => th.includes(t) && !fit.includes(t)) || (th.includes("Partner") && !fit.includes("Support für den Partner"))) s = 0;
+      else if (!th.includes("AP") && !th.includes("AD") && !fit.includes("Tankiness") && !th.includes("Partner")) s -= 12;
+      else if (fit.includes("Tankiness") && !th.includes("Tankiness")) s -= 8;
+    }
+    let plus = 0;
+    for (const o of own) {
+      if (tags.named[o]?.includes(id)) { named = true; why.unshift([o, "verstärkt genau dieses Item"]); continue; }
+      const hit = th.filter((t) => WANTS[o] ? WANTS[o].includes(t) : fit.includes(t) && tags.augs[o]?.includes(t)).sort((a, b) => WEIGHT[b] - WEIGHT[a]);
+      if (!hit.length || !s) continue;
+      plus += Math.min(16, WEIGHT[hit[0]] + hit.slice(1).reduce((n, t) => n + WEIGHT[t] * 0.4, 0));
+      why.push([o, hit[0]]);
+    }
+    // Ein Item, das ein Augment ausdrücklich nennt, kommt zuerst. Nur bei falscher Schadensart lohnt es sich nicht.
+    const wrong = ["AP", "AD"].some((t) => th.includes(t) && !fit.includes(t));
+    if (named) s = wrong ? 40 : 100;
+    return { id, group, score: clamp(Math.round(s + Math.min(plus, 34) * (named ? 0.1 : 1)), 1, 100), why, usual: at >= 0, named: named && !wrong };
+  }).sort((a, b) => Number(b.named) - Number(a.named) || b.score - a.score || Number(b.usual) - Number(a.usual));
+  const out = [], groups = new Set();
+  for (const r of rows) {
+    if (out.length >= size - (boots ? 1 : 0)) break;
+    if (r.group && groups.has(r.group)) continue;
+    if (r.group) groups.add(r.group);
+    out.push(r);
+  }
+  return { items: out, dropped: usual.slice(0, size - (boots ? 1 : 0)).filter((x) => !out.some((r) => r.id === x)) };
+}

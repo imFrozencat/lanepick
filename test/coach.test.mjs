@@ -65,3 +65,20 @@ test("Augment-Wertung bleibt zwischen 1 und 100 und wächst mit passenden Augmen
   const crit = Object.keys(arena.augs).map(Number).find((id) => tags.augs[id].includes("Crit")); assert.ok(one(crit, []).score < 40, "Crit passt nicht zu Brand");
   assert.ok(new Set(all(103, arena).map((r) => r.score)).size > 12, "Wertungen unterscheiden sich");
 });
+
+test("Item-Build passt sich den Augments an", async () => {
+  const { buildFor } = await import("../public/augs.js"), tags = await load("augs"), aram = await load("aram"), arena = await load("arena"), items = await load("items");
+  const pool = (bit) => Object.keys(tags.items).filter((i) => tags.items[i][2] < 4 && tags.items[i][2] & bit).map(Number), P = { 1: pool(1), 2: pool(2) };
+  const go = (c, own, bit = 1) => { const base = (bit === 1 ? aram : arena).champs[c].items; return buildFor({ champ: c, own, base, pool: P[bit], tags, boots: bit === 1 ? base.find((i) => tags.boots.includes(i)) : null }); };
+  assert.ok(P[1].length > 80 && P[2].length > 80);
+  for (const ids of Object.values(tags.named)) assert.ok(ids.length && ids.every((i) => items[i]));
+  for (const c of Object.keys(aram.champs)) for (const [data, bit] of [[aram, 1], [arena, 2]]) {
+    const own = Object.keys(data.augs).map(Number).filter((id) => tags.augs[id].some((t) => tags.champs[c].includes(t))).slice(0, 4), b = go(c, own, bit), g = b.items.map((r) => r.group).filter(Boolean);
+    assert.ok(b.items.length >= 5, `${c} ${bit}`); assert.equal(new Set(g).size, g.length); assert.ok(b.items.every((r) => tags.items[r.id] && items[r.id] && r.score >= 1 && r.score <= 100));
+  }
+  assert.deepEqual(go(103, []).dropped, [], "ohne Augments bleibt der übliche Build");
+  assert.equal(go(222, [1336]).items[0].id, 3031, "Upgrade Infinity Edge will Infinity Edge");
+  assert.ok(!go(103, [1336]).items.some((r) => r.id === 3031), "aber nicht auf Ahri");
+  const burn = Object.keys(aram.augs).map(Number).filter((id) => tags.augs[id].includes("Burn")).slice(0, 2);
+  assert.ok(go(103, burn).items.some((r) => tags.items[r.id][0].includes("Burn")), "Burn-Augments holen ein Burn-Item");
+});

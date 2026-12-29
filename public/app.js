@@ -4,7 +4,7 @@ import { gameplan, focus, duoPlan, keySpell } from "./plan.js";
 import { readTimeline, laneStats, laneResult, jungleHeat, ZONES } from "./laning.js";
 import { route, phaseAt, tracking } from "./jungle.js";
 import { review, bans, GOALS, progress, suggestGoal, together, botDuos, patchCheck } from "./coach.js";
-import { rate, word } from "./augs.js";
+import { rate, word, buildFor } from "./augs.js";
 import { answer, noteList } from "./notes.js";
 import { makeQuestion, KINDS } from "./quiz.js";
 import { fromLive, PARTNER } from "./live.js";
@@ -673,11 +673,10 @@ async function drawFun(mode) {
       <label for="augq" class="find">Augment suchen<input id="augq" type="search" value="${esc(augQuery)}" placeholder="Name, dann Enter" autocomplete="off" enterkeyhint="done"></label>
       <p class="soft">Enter legt den ersten Treffer zu den angebotenen. So sind drei Karten in Sekunden verglichen.</p>
       ${arena ? "" : `<h3>Stark in ARAM</h3><ol class="thumbs">${all.slice(0, 8).map((x) => `<li><button class="t" data-aram="${x.id}" aria-label="${esc(name(x.id))}, ${pct(x.wr, 0)}" title="${esc(name(x.id))}, ${pct(x.wr, 0)}" aria-pressed="${x.id === S.aram}">${art(x.id)}</button></li>`).join("")}</ol>`}</aside>
-    <div class="main-col"><section id="myaugs" class="box" aria-live="polite"></section><section id="augs" aria-live="polite"></section>
-      ${arena ? `<h3>Prismatic Items für ${n}</h3><ul class="items">${c.special.map((x) => itemLi(x)).join("")}</ul><h3>Übliche Items, die es auch in Arena gibt</h3><ul class="items">${c.items.map((x) => itemLi(x)).join("")}</ul>
-      <div class="grid2"><section class="box"><h3>Runde für Runde</h3><ul class="tips"><li>Nimm zuerst Augments, die zu deinem Hauptschaden passen, danach Überleben oder Mobility.</li><li>Zwei Augments mit derselben Idee sind meist stärker als zwei gute, die nichts miteinander zu tun haben.</li><li>Rerolle, wenn keines der drei Augments zu deinem Kit passt.</li></ul></section><section class="box"><h3>Im 2v2</h3><ul class="tips"><li>Fokussiert zusammen ein Ziel. Ein früher Kill entscheidet die meisten Runden.</li><li>Heb deinen wichtigsten Cooldown auf, bis der Gegner seinen Escape benutzt hat.</li><li>Achte auf den Feuerring: Wer in der Mitte steht, bestimmt das Ende der Runde.</li></ul></section></div>
+    <div class="main-col"><section id="myaugs" class="box" aria-live="polite"></section><section id="augbuild" class="box"></section><section id="augs" aria-live="polite"></section>
+      ${arena ? `<div class="grid2"><section class="box"><h3>Runde für Runde</h3><ul class="tips"><li>Nimm zuerst Augments, die zu deinem Hauptschaden passen, danach Überleben oder Mobility.</li><li>Zwei Augments mit derselben Idee sind meist stärker als zwei gute, die nichts miteinander zu tun haben.</li><li>Rerolle, wenn keines der drei Augments zu deinem Kit passt.</li></ul></section><section class="box"><h3>Im 2v2</h3><ul class="tips"><li>Fokussiert zusammen ein Ziel. Ein früher Kill entscheidet die meisten Runden.</li><li>Heb deinen wichtigsten Cooldown auf, bis der Gegner seinen Escape benutzt hat.</li><li>Achte auf den Feuerring: Wer in der Mitte steht, bestimmt das Ende der Runde.</li></ul></section></div>
       <p class="soft">1 bis 100 ist unsere Einschätzung nach Champion-Kit, Beschreibung und deinen bisherigen Augments, 100 ist perfekt. Es sind keine Winrates: Riot erlaubt keine Winrates für Augments und Arena-Items. „X“ steht für Werte, die vom Level abhängen. Daten von Community Dragon, Stand ${esc(data.date)}.</p>`
-      : `<h3>Build für ${n} in ARAM</h3><ul class="items">${c.items.map((x) => itemLi(x)).join("")}</ul>${runeList("Runes", c.runes)}${c.skills ? `<p><b>Skill Max:</b> ${esc(c.skills)}</p>` : ""}
+      : `${runeList(`Runes für ${n} in ARAM`, c.runes)}${c.skills ? `<p><b>Skill Max:</b> ${esc(c.skills)}</p>` : ""}
       <p class="soft">1 bis 100 ist unsere Einschätzung, 100 ist perfekt. Sie ist keine Winrate, sondern verbindet die Wertung von OP.GG (Stand ${esc(data.date)}) mit deinem Kit und deinen bisherigen Augments. Augments mit „nur Kit“ kennt OP.GG hier nicht, die können auch besser sein. Die ARAM-Winrate und der Build gelten für ARAM allgemein.</p>`}</div>`;
   drawAugs();
 }
@@ -689,10 +688,23 @@ function drawMyAugs(mode, data) {
     <h3>Gerade angeboten</h3>${offer.length ? `<ol class="offer">${offer.map((r, i) => `<li class="${i === 0 && offer.length > 1 && r.score >= 45 ? "best" : ""}">${icon(r.id, "a")}<div><b>${nm(r.id)}</b>${i === 0 && offer.length > 1 && r.score >= 45 ? ` <span class="tag up">Passt am besten</span>` : ""}<small>${augWhy(r, data) || "Allgemein nützlich, ohne besondere Verbindung zu deinem Kit"}</small></div>${mark(r.score)}<button class="${i === 0 && r.score >= 45 ? "main" : ""}" data-augtake="${r.id}">Genommen</button><button data-augdrop="${r.id}" aria-label="${nm(r.id)} nicht mehr angeboten">Weg</button></li>`).join("")}</ol>${offer.length > 1 && offer[0].score < 45 ? "<p>Keins davon passt richtig. Hast du einen Reroll, nutz ihn.</p>" : ""}` : `<p class="soft">Trag die Karten ein, die dir das Spiel gerade zeigt. Dann steht hier, welche am besten passt.</p>`}
     ${own.length || offer.length ? `<button data-act="augreset">Neues Game, Augments leeren</button>` : ""}`;
 }
+// Build, der sich mit jedem genommenen Augment neu sortiert
+function drawAugBuild(mode, data) {
+  const c = data.champs[S.aram], own = augState(mode).own.filter((id) => data.augs[id]), arena = mode === "arena", n = esc(name(S.aram));
+  const from = (bit) => Object.keys(augTags.items).filter((id) => items[id] && (bit === 4 ? augTags.items[id][2] === 4 : augTags.items[id][2] < 4 && augTags.items[id][2] & bit)).map(Number);
+  const boots = arena ? null : c.items.find((id) => augTags.boots.includes(id)) || null, set = { champ: S.aram, own, tags: augTags };
+  const b = buildFor({ ...set, base: c.items, pool: from(arena ? 2 : 1), boots }), special = arena ? buildFor({ ...set, base: c.special, pool: from(4), size: 4 }) : null;
+  const li = (r) => `<li class="${r.usual ? "" : "new"}">${icon(r.id, "i")}<div><b>${esc(items[r.id].name)}</b>${r.usual ? "" : ` <span class="tag up">Neu</span>`}<small>${r.why.length ? r.why.slice(0, 2).map(([o, t]) => `${esc(data.augs[o][0])}: ${esc(t)}`).join(". ") : r.usual ? "Üblich auf diesem Champion" : "Passt zum Kit"}</small></div>${mark(r.score)}</li>`;
+  const list = (x) => `<ol class="abuild">${x.items.map(li).join("")}</ol>`;
+  $("augbuild").innerHTML = `<h2>${own.length ? "Item-Build mit deinen Augments" : `Item-Build für ${n}`}</h2><p class="soft">${own.length ? "Das Wichtigste steht vorn. Bei jedem neuen Augment wird neu sortiert." : "Sobald du ein Augment nimmst, passt sich der Build an."}</p>
+    ${boots ? `<ul class="items">${itemLi(boots)}</ul>` : ""}${list(b)}${b.dropped.length ? `<div class="out"><small>Dafür nicht mehr dabei</small><ul class="items">${b.dropped.map((x) => itemLi(x)).join("")}</ul></div>` : ""}
+    ${special ? `<h3>Prismatic Items</h3>${list(special)}` : ""}`;
+}
 function drawAugs() {
   const mode = view(), data = fun[mode];
   if (!data || !augTags || !$("augs")) return;
   drawMyAugs(mode, data);
+  drawAugBuild(mode, data);
   const arena = mode === "arena", q = plainText(augQuery), st = augState(mode), n = esc(name(S.aram));
   const li = (r) => { const id = r.id, open = !arena && S.aug === id, a = data.augs[id];
     const best = open ? Object.entries(data.champs).map(([c, y]) => [Number(c), y.aug.find((z) => z[0] === id)?.[1]]).filter((y) => y[1] != null).sort((y, z) => z[1] - y[1]).slice(0, 8) : [];

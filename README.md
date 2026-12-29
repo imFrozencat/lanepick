@@ -57,6 +57,8 @@ Solange niemand angemeldet ist oder Spiele fehlen, zeigt die Seite Rammus. Danac
 
 Augments bewertet `public/augs.js` von 1 bis 100: Champion-Kit, bereits genommene Augments und in ARAM zusätzlich die Wertung von OP.GG. Das ist eine Einschätzung, keine Winrate. Riot stellt angebotene und genommene Augments nicht über eine dokumentierte Schnittstelle bereit, deshalb trägt man sie von Hand ein. Champion und Modus kommen live.
 
+Der Item-Build darunter (`buildFor`) sortiert sich nach jedem genommenen Augment neu: üblicher Build als Grundlage, dazu gemeinsame Themen von Item und Augment und Augments, die ein bestimmtes Item verstärken. Auch das ist eine Einschätzung ohne Winrates.
+
 ARAM, Arena und Custom Games erkennt der Live-Helfer, Custom Games nur er. Sie zählen nicht in die Bilanz.
 
 Arena-Empfehlungen (`scripts/build-arena.mjs`) beruhen auf Champion-Kit und Augment-Beschreibung von Community Dragon. Riot erlaubt keine Winrates für Augments und Arena-Items, deshalb zeigt die Seite dort keine.

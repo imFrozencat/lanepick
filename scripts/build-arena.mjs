@@ -60,15 +60,33 @@ for (const [id, c] of Object.entries(champs)) {
   const fit = special.map(([i, x]) => { const t = x.tags || []; let s = 0;
     s += t.includes("SpellDamage") ? (p.ap && !p.tank ? 3 : p.ap ? 0 : -4) : 0; s += t.includes("Damage") ? (p.ad && !p.tank ? 3 : p.ad ? 0 : -4) : 0; s += t.includes("CriticalStrike") ? (p.crit ? 3 : -4) : 0; s += t.includes("AttackSpeed") ? (p.as ? 2 : -2) : 0;
     s += t.some((k) => ["Armor", "SpellBlock", "MagicResist", "Health"].includes(k)) ? (p.tank ? 3 : -0.5) : 0; s += t.includes("AbilityHaste") && !p.crit ? 1 : 0; return [i, s]; }).filter(([, s]) => s >= 3).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([i]) => Number(i));
-  fit.forEach((i) => need.add(i));
   out[id] = { aug, items: [...new Set(usual)], special: fit };
 }
+for (const [i] of special) need.add(Number(i));
+need.add(124011); // Schwert des aufblühenden Morgens: gibt es in ARAM, ein Augment verstärkt es.
 for (const i of need) items[i] = { name: rawItems.data[i].name.replace(/<[^>]*>/g, ""), gold: rawItems.data[i].gold.total, ar: 1 };
 for (const [id, a] of Object.entries(aram.augs)) a[3] = RARITY[info.get(Number(id))?.rarity] ?? 0;
 
 const tagged = Object.fromEntries(Object.entries(aram.augs).map(([id, a]) => [id, GERMAN.filter(([, re]) => re.test(`${a[1]} ${a[2]}`)).map(([l]) => l)]));
 for (const x of list) tagged[x.id] = RULES.filter(([re]) => re.test(`${x.name} ${x.desc} ${x.tooltip || ""}`)).map(([, , l]) => l);
-await writeFile(root + "data/augs.json", JSON.stringify({ augs: tagged, champs: fits }) + "\n");
+// Themen der Items, dieselben Namen wie bei den Augments. m: 1 ARAM, 2 Arena, 3 beide, 4 Prismatic in Arena.
+const from = (id, base, seen = 0) => id === base || (seen < 4 && (rawItems.data[id]?.from || []).some((x) => from(x, base, seen + 1)));
+const GROUPS = { 3057: "Sheen", 3035: "Armor Pen", 3077: "Hydra", 3070: "Tear", 6660: "Immolate", 4630: "Magic Pen" };
+const itemTags = (id, i) => {
+  const t = i.tags || [], d = i.description.replace(/<rules>.*?<\/rules>/gs, ""), is = (...k) => k.some((x) => t.includes(x));
+  const th = [["AP", is("SpellDamage")], ["AD", is("Damage")], ["Crit", is("CriticalStrike")], ["Auto-Attacks", is("AttackSpeed", "OnHit")], ["Skills", is("AbilityHaste", "CooldownReduction")], ["Heal", is("LifeSteal", "SpellVamp") || /omnivamp|<healing>|Heal and Shield Power/i.test(d)],
+    ["Shields", /<shield>|\bshield\b/i.test(d)], ["Tankiness", is("Health", "Armor", "SpellBlock", "MagicResist")], ["Slows", /\bslow/i.test(d)], ["Burn", /\bburn|Immolate/i.test(d)], ["Mana", is("Mana")], ["Aktiv", /<active>/i.test(d)], ["Partner", /Heal and Shield Power|\ball(y|ies)\b/i.test(d)]].filter(([, ok]) => ok).map(([k]) => k);
+  const g = Object.entries(GROUPS).find(([b]) => from(id, b))?.[1] || (/Lifeline/.test(d) ? "Lifeline" : /Immolate/.test(d) ? "Immolate" : "");
+  return g ? [th, g] : [th];
+};
+const pool = Object.entries(rawItems.data).filter(([id, i]) => items[id] && i.gold.purchasable && !i.requiredAlly && !i.requiredChampion && (need.has(Number(id)) || (id.length === 4 && !i.into?.length && i.gold.total >= 2200)));
+const itemInfo = Object.fromEntries(pool.map(([id, i]) => { const [th, g = ""] = itemTags(id, i); return [id, [th, g, id.startsWith("44") ? 4 : (i.maps["12"] ? 1 : 0) + (id.length === 4 && byName.has(items[id].name) ? 2 : 0)]]; }));
+// Augments, die ein bestimmtes Item verstärken. Meist steht der Name im Augment, der Rest gilt für eine ganze Item-Gruppe.
+const plainName = (s) => s.toLowerCase().replace(/[^a-z ]/g, ""), named = {}, group = (g) => Object.keys(itemInfo).filter((id) => itemInfo[id][1] === g && itemInfo[id][2] < 4).map(Number);
+for (const [id, a] of Object.entries(aram.augs)) if (a[0].startsWith("Upgrade ")) { const k = plainName(a[0].slice(8)), hit = Object.keys(itemInfo).filter((i) => itemInfo[i][2] < 4 && plainName(items[i].name).includes(k)).map(Number); if (hit.length) named[id] = hit; }
+Object.assign(named, { 1996: group("Sheen"), 1319: group("Immolate"), 2141: group("Hydra") });
+for (const [id, a] of Object.entries(aram.augs)) if (a[0].startsWith("Upgrade ") && !named[id]?.length) console.log("ohne Item:", id, a[0]);
+await writeFile(root + "data/augs.json", JSON.stringify({ augs: tagged, champs: fits, items: itemInfo, named, boots: Object.keys(items).filter((i) => rawItems.data[i]?.tags?.includes("Boots")).map(Number) }) + "\n");
 
 const icons = {}, pics = [];
 for (const st of runes) { icons[st.name] = st.id; pics.push([st.id, st.icon]); for (const r of st.slots.flatMap((s) => s.runes)) { icons[r.name] = r.id; pics.push([r.id, r.icon]); } }
