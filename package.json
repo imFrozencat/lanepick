@@ -7,12 +7,10 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "data": "node scripts/build-data.mjs",
+    "data": "node scripts/build-data.mjs && node scripts/colors.mjs && node scripts/build-aram.mjs",
     "test": "node --test \"test/*.test.mjs\""
   },
   "devDependencies": {
-    "@fontsource/barlow": "^6.0.1",
-    "@fontsource/barlow-condensed": "^6.0.1",
     "sharp": "^0.35.6",
     "wrangler": "^4.177.0"
   }

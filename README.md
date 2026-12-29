@@ -34,3 +34,13 @@ Der Tab „Spielplan“ (`public/plan.js`) zeigt je Matchup Verhalten, Zeiten un
 npm install
 npm test
 ```
+
+## Aussehen
+
+Solange niemand angemeldet ist oder Spiele fehlen, zeigt die Seite Rammus. Danach kommen die Farbtöne vom meistgespielten Champion und der Hintergrund vom Champion mit der besten Winrate (ab 10 Spielen). In den Einstellungen oben rechts lässt sich beides fest wählen, die Wahl bleibt auf dem Gerät. Die Farben je Champion berechnet `scripts/colors.mjs` aus dem Bild, die Regeln stehen in `public/look.js`.
+
+## Spaßmodi
+
+Bilanz, Winrates und Picks zählen nur Spiele auf der Kluft: Ranked Solo und Flex, Normal, Schnelles Spiel und Clash (`QUEUES` in `src/riot.js`). ARAM, Arena, URF und andere Modi werden gar nicht geladen. Der Tab „ARAM“ hat eigene Empfehlungen aus `public/data/aram.json`, gebaut von `scripts/build-aram.mjs` und erneuert mit `npm run data`. OP.GG gibt dort nur Augments ab Stufe 3 heraus. Für Arena gibt es über diese Schnittstelle keine Augment-Daten.
+
+Schrift: Inter Tight, SIL Open Font License, siehe `public/fonts/OFL.txt`.

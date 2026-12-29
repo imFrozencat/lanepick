@@ -4,52 +4,54 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lanepick</title>
-<meta name="claude:search" content="Draft-Helfer für League of Legends auf Deutsch. Man wählt Lane und gegnerischen Champion und bekommt eine Rangliste passender Konterpicks mit Winrates, Items und Runen, dazu einen Spielplan mit Zeiten und Zielen je Matchup, die eigene Bilanz, eine Gruppenansicht und ein Konter-Quiz. Zweigeteilte Versus-Bühne in Petrol und Rot. Auch: Counterpick-Tool, Champ-Select-Hilfe, Matchup-Rechner.">
+<meta name="claude:search" content="Draft-Helfer für League of Legends auf Deutsch. Man wählt Lane und gegnerischen Champion und bekommt passende Konterpicks mit Winrates, Items und Runen, dazu einen Spielplan mit Zeiten und Zielen je Matchup, die eigene Bilanz, eine Gruppenansicht, ein Konter-Quiz und Augment-Empfehlungen für ARAM: Mayhem. Glas-Look mit schwebenden Leisten, Hintergrund und Farben richten sich nach den eigenen Champions. Auch: Counterpick-Tool, Champ-Select-Hilfe, Matchup-Rechner.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <a class="brand" href="#draft">Lanepick</a>
-  <nav aria-label="Bereiche">
-    <a href="#draft">Draft</a><a href="#spielplan">Spielplan</a><a href="#bilanz">Bilanz</a><a href="#gruppe">Gruppe</a><a href="#training">Training</a>
-  </nav>
-</header>
+<div id="bg" aria-hidden="true"></div>
 
-<main id="v-draft">
-  <div class="lanes" id="lanes" role="group" aria-label="Deine Lane"></div>
-  <section class="stage" aria-label="Matchup">
-    <div class="side you" id="you"></div>
-    <div class="side foe" id="foe"></div>
-  </section>
-  <section class="slots" id="slots" aria-label="Weitere Picks und Bans"></section>
-  <div class="board">
-    <section>
-      <div class="listhead">
-        <h2 id="listtitle">Beste Picks</h2>
+<div class="app" id="app" hidden>
+  <div class="rail glass" id="lanes" role="group" aria-label="Deine Lane"></div>
+  <main class="panel glass">
+    <header class="top">
+      <div><h1 id="title"></h1><p id="sub"></p></div>
+      <div id="topact"></div>
+      <a id="account" href="#einstellungen"></a>
+    </header>
+    <div id="v-draft" class="split">
+      <aside>
+        <section class="foe" id="foe" aria-label="Gegner"></section>
+        <section class="slots" id="slots" aria-label="Weitere Picks und Bans"></section>
         <label class="check"><input type="checkbox" id="onlymine"><span>Nur meine Champions</span></label>
+        <button data-pick="pool">Champion-Pool bearbeiten</button>
+      </aside>
+      <div class="main-col">
+        <ol id="ranking" class="cards"></ol>
+        <button id="more">Mehr anzeigen</button>
+        <section id="detail" aria-live="polite"></section>
       </div>
-      <ol id="ranking"></ol>
-      <button class="ghost" id="more">Mehr anzeigen</button>
-      <button class="ghost" data-pick="pool">Champion-Pool bearbeiten</button>
-    </section>
-    <section id="detail" aria-live="polite"></section>
-  </div>
-</main>
-
-<main id="v-spielplan" hidden></main>
-<main id="v-bilanz" class="page" hidden></main>
-<main id="v-gruppe" class="page" hidden></main>
-<main id="v-training" class="page" hidden></main>
-
-<footer>
-  <p id="source"></p>
-  <p>Lanepick isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
-</footer>
+    </div>
+    <div id="v-spielplan" class="split" hidden></div>
+    <div id="v-bilanz" class="split" hidden></div>
+    <div id="v-gruppe" hidden></div>
+    <div id="v-training" class="split" hidden></div>
+    <div id="v-aram" class="split" hidden></div>
+    <div id="v-einstellungen" hidden></div>
+    <footer>
+      <p id="source"></p>
+      <p>Lanepick isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
+    </footer>
+  </main>
+  <nav class="glass" aria-label="Bereiche">
+    <a href="#draft">Draft</a><a href="#spielplan">Spielplan</a><a href="#bilanz">Bilanz</a><a href="#gruppe">Gruppe</a><a href="#training">Training</a><a href="#aram">ARAM</a>
+  </nav>
+</div>
+<main id="v-anmeldung" hidden></main>
 
 <dialog id="picker" aria-labelledby="pickertitle">
   <div class="pickerhead">
     <h2 id="pickertitle">Champion wählen</h2>
-    <button class="ghost" id="pickerclose">Fertig</button>
+    <button id="pickerclose">Fertig</button>
     <input id="search" type="search" placeholder="Champion suchen" aria-label="Champion suchen" autocomplete="off">
   </div>
   <div id="grid"></div>

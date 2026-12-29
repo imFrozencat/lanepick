@@ -24,8 +24,11 @@ test("Spiel ergibt zehn Zeilen mit dem direkten Gegner", () => {
 
 test("Remakes, fremde Modi und unklare Lanes zählen nicht", () => {
   assert.equal(parseMatch(match(1000)), null);
-  const aram = match(1001); aram.info.queueId = 450;
-  assert.equal(parseMatch(aram), null);
+  // ARAM, ARAM: Mayhem, Arena, URF, Nexus Blitz, Bots, eigene Spiele
+  for (const queue of [450, 2400, 1700, 1710, 900, 1900, 1300, 870, 0]) {
+    const fun = match(1001); fun.info.queueId = queue;
+    assert.equal(parseMatch(fun), null, `Queue ${queue}`);
+  }
   const odd = match(1001); odd.info.participants[0].teamPosition = "";
   assert.equal(parseMatch(odd).rows.length, 8);
 });
