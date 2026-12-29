@@ -64,6 +64,8 @@ function Get-State($c) {
   if ($phase -ne 'ChampSelect' -and $phase -ne 'GameStart' -and $phase -ne 'InProgress' -and $phase -ne 'Reconnect') { $script:game = $null; return @{ phase = 'none' } }
   $mode = ''; $map = 0
   try { $g = Get-Local "$($c.url)/lol-gameflow/v1/session" $c.auth; $mode = [string]$g.gameData.queue.gameMode; $map = [int]$g.map.id; if (-not $mode) { $mode = [string]$g.map.gameMode } } catch { }
+  # Custom Lobbys: Modus und Map stehen dort in der Lobby, falls sie oben fehlen.
+  if ($phase -eq 'ChampSelect' -and (-not $mode -or -not $map)) { try { $lob = (Get-Local "$($c.url)/lol-lobby/v2/lobby" $c.auth).gameConfig; if (-not $mode) { $mode = [string]$lob.gameMode }; if (-not $map) { $map = [int]$lob.mapId } } catch { } }
   if ($phase -eq 'ChampSelect') {
     $script:game = $null
     $s = Get-Local "$($c.url)/lol-champ-select/v1/session" $c.auth

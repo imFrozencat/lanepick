@@ -79,7 +79,7 @@ test("Der Helfer fasst keinen Prozess und keinen Speicher an und liest nur", asy
   assert.doesNotMatch(code, /Get-Process|Win32_|CimInstance|WmiObject|Diagnostics\.Process|DllImport|Start-Process|ReadProcess|OpenProcess|SendKeys|RunAs/i);
   assert.deepEqual([...new Set(code.match(/-Method \w+/g))], ["-Method Post"], "schreiben nur an Lanepick");
   assert.equal(code.match(/-Method Post/g).length, 1);
-  assert.deepEqual([...new Set(code.match(/\/(lol-|liveclientdata)[\w\/-]+/g))].sort(), ["/liveclientdata/activeplayername", "/liveclientdata/gamestats", "/liveclientdata/playerlist", "/lol-champ-select/v1/session", "/lol-gameflow/v1/gameflow-phase", "/lol-gameflow/v1/session"]);
+  assert.deepEqual([...new Set(code.match(/\/(lol-|liveclientdata)[\w\/-]+/g))].sort(), ["/liveclientdata/activeplayername", "/liveclientdata/gamestats", "/liveclientdata/playerlist", "/lol-champ-select/v1/session", "/lol-gameflow/v1/gameflow-phase", "/lol-gameflow/v1/session", "/lol-lobby/v2/lobby"]);
 });
 
 test("Custom Games: 1v1 ohne Rollen findet immer den Gegner", () => {
