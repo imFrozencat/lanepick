@@ -86,9 +86,10 @@ test("Riot-ID mit unsichtbaren Zeichen, falscher Region und Key mit Drumherum", 
 
 test("Live: Helfer schreibt mit eigenem Code, gespeichert werden nur Champions und Rollen", async () => {
   const { code } = (await api("/live/code", {})).body;
-  const push = (body, c = code) => fetch(new URL("/api/live/push", url), { method: "POST", headers: { "X-Live": c }, body: JSON.stringify(body) });
+  const push = (body, c = code, v = "2") => fetch(new URL("/api/live/push", url), { method: "POST", headers: { "X-Live": c, "X-Live-V": v }, body: JSON.stringify(body) });
   assert.equal((await api("/live")).body.live, null);
   assert.equal((await push({ phase: "select" }, "falsch")).status, 401);
+  assert.equal((await push({ phase: "select" }, code, "")).status, 401, "alte Helfer sind gesperrt");
   assert.equal((await push({ phase: "quatsch" })).status, 400);
   assert.equal((await push({ phase: "select", mode: "CLASSIC", map: 11, me: { c: 103, l: "middle", name: "Geheim" }, allies: [{ n: "MonkeyKing", l: "TOP" }], foes: [{ c: 84, l: "" }, { c: 999999 }], bans: [1, 999999] })).status, 200);
   assert.deepEqual((await api("/live")).body.live, { phase: "select", mode: "rift", me: { c: 103, l: "MIDDLE" }, allies: [{ c: 62, l: "TOP" }], foes: [{ c: 84, l: "" }, { c: 0, l: "" }], bans: [1] });

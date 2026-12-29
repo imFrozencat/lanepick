@@ -530,20 +530,22 @@ async function tick() {
   if (S.session) {
     if (S.liveOn) try {
       let live = S.helper ? (await api("/live")).live : null;
-      // Ohne Daten vom Helfer einmal pro Minute bei Riot nachsehen, ob ein Game läuft.
+      // Läuft der Helfer, weiß er es zuerst. Sonst alle 10 Sekunden bei Riot nachsehen, im Game reichen 30: weit unter Riots Limit von 100 Anfragen in 2 Minuten.
+      const every = S.live?.from === "riot" || live ? 3e4 : 1e4;
       if ((!live || live.phase === "none") && S.key && !S.badKey) {
-        if (now - lastGame > 6e4) { lastGame = now; live = (await api("/game", null, true)).live; if (live) live.from = "riot"; } else if (S.live?.from === "riot") live = S.live;
+        if (now - lastGame >= every - 500) { lastGame = now; live = (await api("/game", null, true)).live; if (live) live.from = "riot"; } else if (S.live?.from === "riot") live = S.live;
       }
       takeLive(live && live.phase !== "none" ? live : null);
-    } catch (e) { if (e.error === "key") { S.badKey = true; S.msg = e.message; } }
+    } catch (e) { if (e.error === "wait") lastGame = now + (e.retryAfter || 10) * 1000; if (e.error === "key") { S.badKey = true; S.msg = e.message; } }
     // Neue Games, Gruppe und Winrates alle fünf Minuten, damit offene Seiten bei allen gleich sind.
     if (now - lastSync > 3e5 && !S.badKey) { lastSync = now; runSync(false, true); }
   }
   if (now - lastMeta > 3e5) { lastMeta = now; loadLive().then(redraw, () => {}); checkBuild(); }
   clearTimeout(timer);
-  timer = setTimeout(tick, S.live?.phase === "select" ? 2500 : S.helper ? 6000 : 30000);
+  timer = setTimeout(tick, S.live?.phase === "select" ? 2500 : S.helper ? 3000 : 10000);
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { if (lastGame < Date.now() - 3000) lastGame = 0; tick(); } });
+addEventListener("focus", () => { if (config.live && lastGame < Date.now() - 3000) { lastGame = 0; tick(); } });
 function takeLive(live) {
   const was = S.live, key = JSON.stringify(live);
   if (key === S.liveKey) return;
@@ -686,7 +688,8 @@ function drawSettings() {
     <label class="check"><input type="checkbox" id="liveon" ${S.liveOn ? "checked" : ""}><span>Draft automatisch ausfüllen</span></label>
     <ol class="numbers"><li>Helfer herunterladen und die Datei <b>lanepick-live.cmd</b> doppelklicken.</li><li>Windows oder der Browser warnt vor der unbekannten Datei. Du kannst sie vorher im Editor ansehen, sie enthält nur lesbaren Text.</li><li>Fenster offen lassen, solange du spielst.</li></ol>
     <div class="row"><button class="main" data-act="helper">${S.helper ? "Helfer neu herunterladen" : "Helfer herunterladen"}</button><span id="helpermsg" role="status"></span></div>
-    <p class="soft">Er liest nur Champions, Rollen, Bans und Modus und schickt sie an deinen Account hier. Namen und Passwörter bleiben auf dem PC. Die Datei ist persönlich, gib sie nicht weiter. Ein neuer Download macht die alte ungültig.</p></section>` : "";
+    <p class="soft">Er liest nur Champions, Rollen, Bans und Modus und schickt sie an deinen Account hier. Namen und Passwörter bleiben auf dem PC. Die Datei ist persönlich, gib sie nicht weiter. Ein neuer Download macht die alte ungültig.</p>
+    <details><summary>Passt das zu Vanguard?</summary><p>Der Helfer liest keinen Spielspeicher, greift auf keinen Spielprozess zu, legt kein Overlay über das Spiel und klickt nichts. Er fragt nur die lokalen Schnittstellen ab, die League selbst anbietet. Solche Programme sollen laut <a href="https://www.riotgames.com/en/DevRel/vanguard-faq" target="_blank" rel="noopener">Riot</a> mit Vanguard weiter laufen, eine Garantie oder Freigabeliste gibt es aber nicht. Riot verlangt außerdem, dass solche Produkte im <a href="https://developer.riotgames.com/" target="_blank" rel="noopener">Developer Portal</a> registriert sind. Willst du ganz sichergehen, lass den Helfer weg: Laufende Games erkennt die Seite auch ohne ihn über Riots offizielle API, ganz ohne Programm auf dem PC.</p></details></section>` : "";
   $("v-einstellungen").innerHTML = `${live}<h2>Hintergrund</h2><div class="opts">${opt("b", "auto", "Automatisch", "Champion mit deiner besten Winrate")}${opt("b", "rammus", "Rammus", "Der Standard")}${opt("b", "own", "Eigener Champion", L.b === "own" ? esc(name(L.bc)) : "Wähl unten aus")}</div>${thumbs("b", "bg")}
     <h2 style="margin-top:26px">Farbtöne</h2><div class="opts">${opt("f", "auto", "Automatisch", "Dein meistgespielter Champion")}${opt("f", "bg", "Wie der Hintergrund", "Farben passen zum Bild")}${opt("f", "own", "Eigene Farben", L.f === "own" ? esc(name(L.fc)) : "Wähl unten aus")}</div>${thumbs("f", "tone")}
     <label class="slide" for="blur">Hintergrund weichzeichnen<input id="blur" type="range" min="0" max="20" value="${L.blur}"></label>

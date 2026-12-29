@@ -30,7 +30,7 @@ Der Tab „Spielplan“ (`public/plan.js`) zeigt je Matchup, wer die Lane gewinn
 
 ## Live-Daten
 
-Laufende Games erkennt die Seite einmal pro Minute über Riots Spectator-API. Die Champ Select zeigt Riot nur im League Client. Dafür gibt es unter Einstellungen `lanepick-live.cmd` für Windows (Quelltext: `public/helper.txt`). Der Helfer liest Champions, Rollen, Bans und Modus und schickt sie mit einem persönlichen Code an die Seite, keine Namen. Ein neuer Download macht den alten Code ungültig.
+Laufende Games erkennt die Seite alle 10 Sekunden über Riots Spectator-API. Die Champ Select zeigt Riot nur im League Client. Dafür gibt es unter Einstellungen `lanepick-live.cmd` für Windows (Quelltext: `public/helper.txt`). Der Helfer liest Champions, Rollen, Bans und Modus und schickt sie mit einem persönlichen Code an die Seite, keine Namen. Er greift auf keinen Spielprozess und keinen Speicher zu (Vanguard), ein Test wacht darüber. Riot verlangt, dass Produkte mit League-Client-API im Developer Portal registriert sind. Ein neuer Download macht den alten Code ungültig.
 
 Offene Seiten holen alle fünf Minuten neue Games, Gruppe und Winrates.
 

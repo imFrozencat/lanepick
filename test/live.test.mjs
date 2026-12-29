@@ -73,3 +73,11 @@ test("Notizen: Frage erkannt, Tipp passt, für jeden Champion ohne Lücken", () 
   for (const id in champs) for (const w of [...all, "level 6", "mein q", "mein ult"]) assert.ok(!/undefined|NaN|null/.test(JSON.stringify(answer(w, ctx(103, id)))), `${w} ${id}`);
   assert.deepEqual([noteList("alt").length, noteList("").length, noteList(undefined).length, noteList([{ t: "a" }]).length], [1, 0, 0, 1]);
 });
+
+test("Der Helfer fasst keinen Prozess und keinen Speicher an und liest nur", async () => {
+  const code = (await readFile(new URL("../public/helper.txt", import.meta.url), "utf8")).split("\n").filter((l) => !l.trim().startsWith("#")).join("\n");
+  assert.doesNotMatch(code, /Get-Process|Win32_|CimInstance|WmiObject|Diagnostics\.Process|DllImport|Start-Process|ReadProcess|OpenProcess|SendKeys|RunAs/i);
+  assert.deepEqual([...new Set(code.match(/-Method \w+/g))], ["-Method Post"], "schreiben nur an Lanepick");
+  assert.equal(code.match(/-Method Post/g).length, 1);
+  assert.deepEqual([...new Set(code.match(/\/(lol-|liveclientdata)[\w\/-]+/g))].sort(), ["/liveclientdata/activeplayername", "/liveclientdata/playerlist", "/lol-champ-select/v1/session", "/lol-gameflow/v1/gameflow-phase", "/lol-gameflow/v1/session"]);
+});

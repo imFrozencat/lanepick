@@ -126,7 +126,8 @@ const MODE = (mode, map) => (/CHERRY/i.test(mode) || map === 30 ? "arena" : /ARA
 // Der Helfer auf dem PC meldet sich mit seinem eigenen Code. Der darf nur das hier, und gespeichert werden nur Champions und Rollen.
 async function push(env, req) {
   const own = await env.DB.prepare("SELECT player FROM helpers WHERE code = ?").bind(await hash(req.headers.get("X-Live") || "")).first();
-  if (!own) throw new Fail(401, "helper", "Dieser Helfer ist nicht mehr gültig.");
+  // Version 1 suchte League über den laufenden Prozess. Das soll niemand mehr benutzen.
+  if (!own || Number(req.headers.get("X-Live-V")) < 2) throw new Fail(401, "helper", "Dieser Helfer ist nicht mehr gültig.");
   const text = await req.text(), b = text.length < 8000 ? (() => { try { return JSON.parse(text); } catch { return null; } })() : null;
   if (!b || !["none", "select", "game"].includes(b.phase)) throw new Fail(400, "live", "Diese Daten kenne ich nicht.");
   const one = (p) => { const c = Number(p?.c) || byDd.get(String(p?.n || "").toLowerCase()) || 0, l = String(p?.l || "").toUpperCase(); return { c: champs[c] ? c : 0, l: LANES.includes(l) ? l : "" }; };

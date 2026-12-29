@@ -6,6 +6,8 @@ pause
 exit /b
 #LP#
 # Lanepick Live: liest Champ Select und laufendes Game aus dem League Client auf diesem PC (nur lesen).
+# Vanguard: Dieses Skript fasst weder das Spiel noch den Client als Prozess an. Es liest keinen Speicher, startet nichts im Spiel
+# und klickt nichts. Es fragt nur die lokalen Schnittstellen ab, die der League Client und das Spiel selbst anbieten.
 # Gesendet werden nur Champion, Rolle, Bans und Modus an deine Lanepick-Seite. Keine Namen, keine Passwoerter.
 $site = '__SITE__'
 $code = '__CODE__'
@@ -32,14 +34,25 @@ function Get-Local($url, $auth) {
   $a = $r.GetResponse()
   try { $s = New-Object IO.StreamReader($a.GetResponseStream(), [Text.Encoding]::UTF8); $s.ReadToEnd() | ConvertFrom-Json } finally { $a.Close() }
 }
+# Wo ist League installiert? Steht in Riots eigenen Einstellungsdateien, sonst in den ueblichen Ordnern.
+function Get-Folders {
+  $base = $env:ProgramData; if (-not $base) { $base = 'C:\ProgramData' }
+  $riot = Join-Path $base 'Riot Games'
+  $found = @()
+  foreach ($yaml in @(Get-ChildItem -Path (Join-Path $riot 'Metadata') -Filter 'league_of_legends*.product_settings.yaml' -Recurse -ErrorAction SilentlyContinue)) {
+    foreach ($line in [IO.File]::ReadAllLines($yaml.FullName)) { if ($line -match '^\s*product_install_full_path:\s*"?([^"]+?)"?\s*$') { $found += $Matches[1] } }
+  }
+  $json = Join-Path $riot 'RiotClientInstalls.json'
+  if (Test-Path -LiteralPath $json) { try { $found += @((ConvertFrom-Json ([IO.File]::ReadAllText($json))).associated_client.PSObject.Properties | ForEach-Object { $_.Name } | Where-Object { $_ -match 'League of Legends' }) } catch { } }
+  foreach ($d in 'C', 'D', 'E', 'F') { $found += "${d}:\Riot Games\League of Legends" }
+  $found | Select-Object -Unique
+}
 function Get-Client {
   $file = $env:LANEPICK_LOCKFILE
   if (-not $file) {
-    $p = Get-Process LeagueClientUx, LeagueClient -ErrorAction SilentlyContinue | Where-Object { $_.Path } | Select-Object -First 1
-    if (-not $p) { return $null }
-    $file = Join-Path (Split-Path $p.Path) 'lockfile'
+    $file = Get-Folders | ForEach-Object { Join-Path $_ 'lockfile' } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
   }
-  if (-not (Test-Path $file)) { return $null }
+  if (-not $file -or -not (Test-Path -LiteralPath $file)) { return $null }
   $f = [IO.File]::Open($file, 'Open', 'Read', 'ReadWrite')
   try { $x = (New-Object IO.StreamReader($f)).ReadToEnd().Trim().Split(':') } finally { $f.Close() }
   if ($x.Count -lt 5) { return $null }
@@ -48,10 +61,11 @@ function Get-Client {
 function Get-Champ($p) { if ([int]$p.championId -gt 0) { [int]$p.championId } else { [int]$p.championPickIntent } }
 function Get-State($c) {
   $phase = [string](Get-Local "$($c.url)/lol-gameflow/v1/gameflow-phase" $c.auth)
-  if ($phase -ne 'ChampSelect' -and $phase -ne 'GameStart' -and $phase -ne 'InProgress' -and $phase -ne 'Reconnect') { return @{ phase = 'none' } }
+  if ($phase -ne 'ChampSelect' -and $phase -ne 'GameStart' -and $phase -ne 'InProgress' -and $phase -ne 'Reconnect') { $script:game = $null; return @{ phase = 'none' } }
   $mode = ''; $map = 0
   try { $g = Get-Local "$($c.url)/lol-gameflow/v1/session" $c.auth; $mode = [string]$g.gameData.queue.gameMode; $map = [int]$g.map.id } catch { }
   if ($phase -eq 'ChampSelect') {
+    $script:game = $null
     $s = Get-Local "$($c.url)/lol-champ-select/v1/session" $c.auth
     $me = $s.myTeam | Where-Object { $_.cellId -eq $s.localPlayerCellId } | Select-Object -First 1
     $bans = @(@($s.bans.myTeamBans) + @($s.bans.theirTeamBans) + @($s.actions | ForEach-Object { $_ } | Where-Object { $_.type -eq 'ban' -and $_.completed } | ForEach-Object { $_.championId }) | Where-Object { [int]$_ -gt 0 } | Select-Object -Unique)
@@ -61,6 +75,8 @@ function Get-State($c) {
       foes = @($s.theirTeam | ForEach-Object { @{ c = [int]$_.championId; l = [string]$_.assignedPosition } })
       bans = $bans }
   }
+  # Champions wechseln im Game nicht: einmal lesen reicht, danach bleibt das Spiel in Ruhe.
+  if ($script:game) { return $script:game }
   $live = 'https://127.0.0.1:2999'; if ($env:LANEPICK_GAME) { $live = $env:LANEPICK_GAME }
   try {
     $list = @(Get-Local "$live/liveclientdata/playerlist" $null | ForEach-Object { $_ })
@@ -69,12 +85,14 @@ function Get-State($c) {
   $me = $list | Where-Object { $_.riotId -eq $name -or $_.summonerName -eq $name } | Select-Object -First 1
   if (-not $me) { return $null }
   $row = { param($p) @{ n = ([string]$p.rawChampionName).Split('_')[-1]; l = [string]$p.position } }
-  return @{ phase = 'game'; mode = $mode; map = $map; me = (& $row $me); bans = @()
+  $script:game = @{ phase = 'game'; mode = $mode; map = $map; me = (& $row $me); bans = @()
     allies = @($list | Where-Object { $_.team -eq $me.team -and $_ -ne $me } | ForEach-Object { & $row $_ })
     foes = @($list | Where-Object { $_.team -ne $me.team } | ForEach-Object { & $row $_ }) }
+  return $script:game
 }
 
 Write-Host 'Lanepick Live laeuft. Lass dieses Fenster offen, solange du spielst.' -ForegroundColor Green
+$script:game = $null
 $last = ''; $sent = [DateTime]::MinValue; $shown = ''
 while ($true) {
   $say = 'Warte auf den League Client.'; $state = $null
@@ -89,7 +107,7 @@ while ($true) {
     $body = $state | ConvertTo-Json -Depth 5 -Compress
     if ($body -ne $last -or ([DateTime]::Now - $sent).TotalSeconds -gt 30) {
       try {
-        $null = Invoke-RestMethod -Uri "$site/api/live/push" -Method Post -Headers @{ 'X-Live' = $code } -ContentType 'application/json' -Body $body -TimeoutSec 10
+        $null = Invoke-RestMethod -Uri "$site/api/live/push" -Method Post -Headers @{ 'X-Live' = $code; 'X-Live-V' = '2' } -ContentType 'application/json' -Body $body -TimeoutSec 10
         $last = $body; $sent = [DateTime]::Now
       } catch {
         if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 401) { Write-Host 'Dieser Helfer ist nicht mehr gueltig. Lade ihn auf der Seite unter Einstellungen neu herunter.' -ForegroundColor Yellow; break }
