@@ -18,11 +18,11 @@ const icon = (id, dir = "c", alt = "") => sheets ? `<img src="${BLANK}" alt="${e
 // ---------- Zustand ----------
 const KEY = "lanepick";
 const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
-const S = { lane: "MIDDLE", enemy: 84, pool: {}, log: [], session: "", key: "", riotId: "", mine: null, platform: "euw1", me: null, best: 0, onlyMine: false, notes: {}, ...saved,
+const S = { lane: "MIDDLE", enemy: 84, pool: {}, log: [], session: "", key: "", riotId: "", keyType: "temp", keyAt: 0, mine: null, platform: "euw1", me: null, best: 0, onlyMine: false, notes: {}, ...saved,
   pick: null, allies: [], foes: [], bans: [], show: 12, games: [], group: null, sync: null, msg: "", quiz: null, streak: 0 };
 const save = () => {
-  const { lane, enemy, pool, log, session, key, riotId, mine, platform, me, best, onlyMine, notes } = S;
-  try { localStorage.setItem(KEY, JSON.stringify({ lane, enemy, pool, log, session, key, riotId, mine, platform, me, best, onlyMine, notes })); } catch { /* privater Modus */ }
+  const { lane, enemy, pool, log, session, key, riotId, keyType, keyAt, mine, platform, me, best, onlyMine, notes } = S;
+  try { localStorage.setItem(KEY, JSON.stringify({ lane, enemy, pool, log, session, key, riotId, keyType, keyAt, mine, platform, me, best, onlyMine, notes })); } catch { /* privater Modus */ }
 };
 let champs = {}, items = {}, kits = {}, base = {}, lanes = {}, config = { live: false };
 const name = (id) => champs[id]?.name || "Unbekannt";
@@ -196,8 +196,10 @@ const me = () => S.group?.find((p) => p.id === S.me);
 
 const loginForm = (t) => `<form class="formbox" id="login"><h2>${t}</h2><div class="wide"><label for="riotid">Riot-ID<input id="riotid" type="text" value="${esc(S.riotId)}" placeholder="Name#EUW" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
   <label for="platform">Region<select id="platform">${(config.platforms || ["euw1"]).map((p) => `<option value="${esc(p)}" ${p === S.platform ? "selected" : ""}>${esc(p.replace(/\d$/, "").toUpperCase())}</option>`).join("")}</select></label></div>
+  <fieldset><legend>Welchen API-Key hast du?</legend>${[["temp", "Temporär", "24 Stunden, sofort"], ["perm", "Dauerhaft", "einmal beantragen"]].map(([v, n, t]) => `<label for="kt-${v}"><input type="radio" name="keytype" id="kt-${v}" value="${v}" ${S.keyType === v ? "checked" : ""}><span>${n}<small>${t}</small></span></label>`).join("")}</fieldset>
   <label for="key">Dein Riot-API-Key<input id="key" type="password" placeholder="RGAPI-..." autocomplete="off" required></label>
-  <p>Den Key bekommst du kostenlos auf <a href="https://developer.riotgames.com" target="_blank" rel="noopener">developer.riotgames.com</a>. Der normale Key läuft nach 24 Stunden ab, ein „Personal API Key“ hält länger.</p>
+  <div class="hint temp"><b>So bekommst du ihn sofort</b><ol><li>Auf <a href="https://developer.riotgames.com" target="_blank" rel="noopener">developer.riotgames.com</a> mit deinem Riot-Account anmelden.</li><li>Auf der Startseite „Regenerate API Key“ drücken und den Key kopieren.</li></ol>Er gilt 24 Stunden. Danach trägst du einen neuen ein, deine Spiele bleiben gespeichert.</div>
+  <div class="hint perm"><b>So beantragst du ihn einmalig</b><ol><li>Auf <a href="https://developer.riotgames.com" target="_blank" rel="noopener">developer.riotgames.com</a> anmelden und „Register Product“ öffnen.</li><li>„Personal API Key“ wählen und kurz beschreiben, wofür du ihn brauchst.</li><li>Auf die Freigabe von Riot warten und den Key hier eintragen.</li></ol>Er läuft nicht täglich ab. Bis er da ist, nimm den temporären.</div>
   <p>Key und Anmeldung merkt sich nur dieses Gerät. Der Server nutzt den Key zum Laden deiner Spiele und speichert ihn nicht. Dein Riot-Passwort brauchst du nie.</p><button class="main">Anmelden</button></form>`;
 
 function drawBilanz() {
@@ -212,7 +214,8 @@ function drawBilanz() {
   const sync = S.sync ? `<div class="note" role="status">${S.sync.wait ? `Riot bremst kurz, weiter in ${S.sync.wait} s.` : "Spiele werden geladen."} ${nf(S.sync.done)} von ${nf(S.sync.total)}<progress max="${S.sync.total || 1}" value="${S.sync.done}"></progress></div>` : "";
   const byEnemy = summary(rows, "enemy").filter((r) => r.n >= 3);
   const hard = byEnemy.filter((r) => r.wr < 50).sort((a, b) => a.wr - b.wr || b.n - a.n).slice(0, 6), easy = byEnemy.filter((r) => r.wr >= 50).sort((a, b) => b.wr - a.wr || b.n - a.n).slice(0, 6);
-  v.innerHTML = `${head}${msg()}${S.badKey ? loginForm("Neuen API-Key eintragen") : ""}${sync}
+  v.innerHTML = `${head}${msg()}${S.badKey ? loginForm("API-Key eintragen") : ""}${sync}
+    ${p?.id === S.mine && S.keyType === "temp" && !S.badKey ? `<p class="soft">Dein temporärer API-Key gilt höchstens bis ${new Date(S.keyAt + 864e5).toLocaleString("de-DE", { weekday: "long", hour: "2-digit", minute: "2-digit" })}. <button class="ghost" data-act="newkey">Key wechseln</button></p>` : ""}
     ${p && p.id !== S.mine ? `<div class="row"><button class="main" data-use="${esc(S.mine)}">Zurück zu meinem Account</button></div>` : p ? `<div class="row"><button class="main" data-act="refresh" ${S.sync ? "disabled" : ""}>Neue Spiele laden</button><button data-act="older" ${S.sync ? "disabled" : ""}>Ältere Spiele laden</button><button class="ghost" data-act="logout">Abmelden</button></div>` : ""}
     ${work.length ? `<h3>Daran kannst du arbeiten</h3><ol class="goals">${work.map(([t, x]) => `<li>${esc(t)}<p style="font-weight:400">${esc(x)}</p></li>`).join("")}</ol>` : ""}
     ${all.length ? `<div class="two"><section><h3>Deine Lanes</h3><ol class="bars txt">${LANES.map(([id, n]) => [n, tally(all.filter((g) => g.lane === id))]).filter(([, r]) => r.n).map(([n, r]) => wrBar(r, n)).join("")}</ol></section>
@@ -326,6 +329,7 @@ const ACTIONS = {
   reset: () => Object.assign(S, { enemy: null, allies: [], foes: [], bans: [], pick: null }),
   undo: () => { S.log = S.log.slice(1); },
   refresh: () => void runSync(), older: () => void runSync(true),
+  newkey: () => { S.badKey = true; },
   logout: async () => { await api("/logout", {}).catch(() => {}); forget(); },
   next: () => { S.quiz = null; },
   invite: async () => {
@@ -373,7 +377,7 @@ document.addEventListener("submit", async (e) => {
   const button = e.target.querySelector("button");
   if (e.target.id !== "login") return;
   const riotId = $("riotid").value.trim(), platform = $("platform").value;
-  Object.assign(S, { riotId, platform, key: $("key").value.trim() });
+  Object.assign(S, { riotId, platform, key: $("key").value.trim(), keyType: $("kt-perm").checked ? "perm" : "temp", keyAt: Date.now() });
   button.disabled = true; button.textContent = "Wird angemeldet";
   try {
     const { session, player } = await api("/login", { riotId, platform });

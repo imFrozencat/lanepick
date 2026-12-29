@@ -15,7 +15,8 @@ Einmalig nötig ist nur ein kostenloser Cloudflare-Account.
 - **Anmelden heißt Riot-ID und API-Key eingeben.** Beides bleibt im Browser des Geräts. Der Server nutzt den Key für die Abfrage und speichert ihn nicht. Er kann nicht prüfen, ob dir die Riot-ID gehört; das ginge nur mit einem echten Riot-Login (RSO) und Production-Key.
 - **Wer sich anmeldet, sieht die Gruppe:** also Riot-ID, Rang und Bilanz aller Angemeldeten.
 - **Tempo:** Ein Personal Key erlaubt etwa 100 Anfragen in 2 Minuten. 300 Spiele laden dauert deshalb rund 6 Minuten. Die Seite wartet von selbst und macht später weiter, wenn man sie schließt.
-- **Abgelaufener Key:** Der normale Key gilt 24 Stunden. Danach fragt die Seite nach einem neuen, die Spiele bleiben gespeichert.
+- **Zwei Arten von Keys:** Der temporäre ist sofort da und gilt 24 Stunden. Der dauerhafte („Personal API Key“) wird einmal über „Register Product“ bei Riot beantragt.
+- **Abgelaufener Key:** Danach fragt die Seite nach einem neuen, die Spiele bleiben gespeichert.
 
 ## So rechnet die Seite
 

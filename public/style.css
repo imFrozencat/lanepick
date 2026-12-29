@@ -85,6 +85,12 @@ ol{list-style:none;margin:0 0 12px;padding:0}
 .lead .big{color:var(--up)}
 .formbox{background:var(--you);border-radius:10px;padding:24px;display:grid;gap:14px;max-width:640px;margin-top:20px}
 .formbox label{display:grid;gap:4px;font-weight:600}
+fieldset{border:0;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:10px}legend{font-weight:600;padding:0 0 6px}
+.formbox fieldset label{display:flex;align-items:center;gap:10px;background:var(--dark);border-radius:6px;padding:10px 12px;cursor:pointer}
+fieldset input{width:20px;height:20px;flex:none;accent-color:var(--up)}fieldset small{display:block;font-weight:400;font-size:14px;color:var(--soft)}
+fieldset label:has(:checked){box-shadow:inset 0 0 0 2px var(--up)}
+.hint ol{list-style:decimal;padding-inline-start:22px;margin:6px 0}
+.formbox:has(#kt-temp:checked) .perm,.formbox:has(#kt-perm:checked) .temp{display:none}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px 40px}
 .wide{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:14px}
 .bars{margin:12px 0 0}
