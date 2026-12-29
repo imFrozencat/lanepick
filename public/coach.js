@@ -9,8 +9,7 @@ const smooth = (r, prior, k) => (100 * r.w + prior * k) / (r.n + k);
 export function review(g, tl) {
   const t = tl?.[g.match], x = g.x || {}, lane = laneResult(g, tl), good = [], bad = [], sup = g.lane === "UTILITY";
   const put = (ok, w, text, goal) => (ok ? good : bad).push({ w, text, goal });
-  if (t?.g14 != null || t?.g10 != null) { const [m, d] = t.g14 != null ? [14, t.g14] : [10, t.g10]; if (Math.abs(d) >= 300) put(d > 0, 5, `Lane ${d > 0 ? "gewonnen" : "verloren"}: ${sgn(d)} Gold gegen deinen Gegner bei Minute ${m}.`, "lane"); }
-  else if (lane) put(lane > 0, 4, `Riot wertet die Laning Phase als ${lane > 0 ? "gewonnen" : "verloren"}.`, "lane");
+  if (t?.g14 != null || t?.g10 != null) { const [m, d] = t.g14 != null ? [14, t.g14] : [10, t.g10]; if (Math.abs(d) > 300) put(d > 0, 5, `Lane ${d > 0 ? "gewonnen" : "verloren"}: ${sgn(d)} Gold gegen deinen Gegner bei Minute ${m}.`, "lane"); else put(true, 2, `Lane even: ${sgn(d)} Gold gegen deinen Gegner bei Minute ${m}.`); }
   const c = t?.c10;
   if (!sup && c != null && Math.abs(c) >= 8) put(c > 0, 3, `${sgn(c)} CS gegen deinen Gegner bei Minute 10.`, "cs");
   else if (!sup && c == null && g.csd != null && Math.abs(g.csd) >= 20) put(g.csd > 0, 2, `${sgn(g.csd)} CS gegen deinen Gegner am Ende.`, "cs");

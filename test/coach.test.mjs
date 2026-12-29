@@ -47,3 +47,11 @@ test("Patch-Check vergleicht Winrates erst mit einem älteren Patch", () => {
   assert.ok(Math.abs(one(mergeMeta(meta, { ...rows("27.02"), prev: { MIDDLE103: ["27.01", 50, 8000] } })).diff - 3) < 1e-9);
   for (const [id, l] of Object.entries(patch.champs)) { assert.ok(champs[id] && l.length); for (const [x, d] of l) assert.ok(/ → /.test(x) && !/NaN|undefined|#/.test(x) && Math.abs(d) <= 1, x); }
 });
+test("Lane von +300 bis -300 Gold ist even, ohne Goldstand zählt sie nicht", async () => {
+  const { laneResult, laneStats } = await import("../public/laning.js"), at = (d) => laneResult(g(), { m1: t({ g14: d }) });
+  assert.deepEqual([301, 300, 0, -300, -301].map(at), [1, 0, 0, 0, -1]);
+  assert.equal(laneResult(g({ x: { lp: 0 } }), {}), null);
+  const s = laneStats([g(), g({ match: "m2", x: { lp: 0 } })], { m1: t({ g14: -250 }) });
+  assert.deepEqual([s.n, s.won, s.even, s.lost], [1, 0, 1, 0]);
+  assert.ok(!review(g(), { m1: t({ g14: -300 }) }).bad.some((b) => /Lane/.test(b.text)));
+});

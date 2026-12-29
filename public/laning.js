@@ -46,11 +46,11 @@ export function readTimeline(t, x) {
   return { g10: diff(10, (p) => p.totalGold), c10: diff(10, cs), x10: diff(10, (p) => p.xp), g14: diff(14, (p) => p.totalGold), cs10: at(10, x.me) ? cs(at(10, x.me)) : null, z, near, deaths, ganked, solo };
 }
 
-// Lane gewonnen, verloren oder ausgeglichen: ab 300 Gold Unterschied bei Minute 14. Ohne Zeitverlauf zählt Riots eigene Wertung.
+// Von +300 bis −300 Gold bei Minute 14 ist die Lane even. Ohne Zeitverlauf ist der Goldstand unbekannt (null) und die Lane zählt nicht mit:
+// Riots eigene Wertung kennt kein even und würde knappe Lanes als verloren führen.
 export const laneResult = (g, tl) => {
   const d = tl?.[g.match]?.g14 ?? tl?.[g.match]?.g10;
-  if (d != null) return d >= 300 ? 1 : d <= -300 ? -1 : 0;
-  return g.x?.lp == null ? null : g.x.lp > 0 ? 1 : -1;
+  return d == null ? null : d > 300 ? 1 : d < -300 ? -1 : 0;
 };
 
 const mean = (a) => { const v = a.filter((x) => x != null && Number.isFinite(x)); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
