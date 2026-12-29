@@ -64,6 +64,7 @@ export function readStats(d, lane) {
   if (!pos) return null;
   return {
     wr: +(pos.stats.win_rate * 100).toFixed(2), n: pos.stats.play, patch: d.trends?.win?.[0]?.version || "",
+    len: [0, 25, 30, 35, 40].map((t) => { const g = (d.game_lengths || []).find((x) => x.game_length === t); return g ? +(g.rate * 100).toFixed(1) : null; }),
     vs: Object.fromEntries((d.counters || []).filter((c) => c.play >= 20).map((c) => [c.champion_id, [+((100 * c.win) / c.play).toFixed(1), c.play]])),
   };
 }
@@ -80,7 +81,7 @@ function readBuild(d) {
   };
 }
 
-const STYLE = { defensive: "Defensiv spielen", aggressive: "Aggressiv spielen", offensive: "Aggressiv spielen", balanced: "Ausgeglichen spielen", neutral: "Ausgeglichen spielen" };
+const STYLE = { defensive: "Defensiv spielen", aggressive: "Aggressiv spielen", offensive: "Aggressiv spielen", even: "Ausgeglichen spielen", balanced: "Ausgeglichen spielen", neutral: "Ausgeglichen spielen" };
 export function readAdvice(d) {
   return { ...readBuild(d), tip: d.opponent_champion_tip || "", style: STYLE[String(d.recommended_play_style).toLowerCase()] || "",
     laneAhead: d.lane_advantage_champion || "", killAhead: d.lane_solo_kill_advantage_champion || "" };

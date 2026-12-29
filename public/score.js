@@ -20,7 +20,7 @@ export function mergeMeta(base, live) {
     for (const [id, c] of Object.entries({ ...base?.lanes?.[lane], ...fresh[lane] })) {
       const vs = {};
       for (const [e, [wr, n]] of Object.entries(c.vs || {})) vs[e] = { n, w: (wr * n) / 100 };
-      lanes[lane][id] = { n: c.n, w: (c.wr * c.n) / 100, vs, build: c.build };
+      lanes[lane][id] = { n: c.n, w: (c.wr * c.n) / 100, vs, build: c.build, len: c.len };
     }
   }
   return lanes;

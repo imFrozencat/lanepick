@@ -238,7 +238,7 @@ async function refresh(env) {
     const [d, build] = await Promise.all([guide(j.lane, champs[j.id].op, champs[foe.id].op, opt), standardBuild(j.lane, champs[j.id].op, opt)]);
     const s = readStats(d, j.lane);
     if (!s) throw new Error("keine Werte");
-    await env.DB.prepare(save).bind(j.lane, j.id, Date.now(), patchOf(s.patch), JSON.stringify({ wr: s.wr, n: s.n, vs: s.vs, build })).run();
+    await env.DB.prepare(save).bind(j.lane, j.id, Date.now(), patchOf(s.patch), JSON.stringify({ wr: s.wr, n: s.n, len: s.len, vs: s.vs, build })).run();
   } catch (e) {
     console.log("Auffrischen fehlgeschlagen:", j.lane, champs[j.id].op, e.message);
     // Hinten anstellen, damit ein kaputter Eintrag die anderen nicht aufhält.

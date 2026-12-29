@@ -25,6 +25,10 @@ Geschätzte Winrate = Winrate im Matchup + deine Form mit dem Champion + deine B
 
 Winrates und Builds kommen über die offizielle Schnittstelle von [OP.GG](https://github.com/opgginc/opgg-mcp). Der Server frischt alle fünf Minuten eine Champion-Lane auf, ein ganzer Durchgang dauert knapp einen Tag. Neue Champions und Bilder holt `npm run data`.
 
+## Spielplan
+
+Der Tab „Spielplan“ (`public/plan.js`) zeigt je Matchup Verhalten, Zeiten und Ziele. Die Objective-Zeiten stehen fest im Code und müssen bei einer neuen Season geprüft werden.
+
 ## Entwickeln
 
 ```bash

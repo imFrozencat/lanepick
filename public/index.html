@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lanepick</title>
-<meta name="claude:search" content="Draft-Helfer für League of Legends auf Deutsch. Man wählt Lane und gegnerischen Champion und bekommt eine Rangliste passender Konterpicks mit Winrates, Items und Runen, dazu die eigene Bilanz, eine Gruppenansicht und ein Konter-Quiz. Zweigeteilte Versus-Bühne in Petrol und Rot. Auch: Counterpick-Tool, Champ-Select-Hilfe, Matchup-Rechner.">
+<meta name="claude:search" content="Draft-Helfer für League of Legends auf Deutsch. Man wählt Lane und gegnerischen Champion und bekommt eine Rangliste passender Konterpicks mit Winrates, Items und Runen, dazu einen Spielplan mit Zeiten und Zielen je Matchup, die eigene Bilanz, eine Gruppenansicht und ein Konter-Quiz. Zweigeteilte Versus-Bühne in Petrol und Rot. Auch: Counterpick-Tool, Champ-Select-Hilfe, Matchup-Rechner.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
   <a class="brand" href="#draft">Lanepick</a>
   <nav aria-label="Bereiche">
-    <a href="#draft">Draft</a><a href="#bilanz">Bilanz</a><a href="#gruppe">Gruppe</a><a href="#training">Training</a>
+    <a href="#draft">Draft</a><a href="#spielplan">Spielplan</a><a href="#bilanz">Bilanz</a><a href="#gruppe">Gruppe</a><a href="#training">Training</a>
   </nav>
 </header>
 
@@ -36,6 +36,7 @@
   </div>
 </main>
 
+<main id="v-spielplan" hidden></main>
 <main id="v-bilanz" class="page" hidden></main>
 <main id="v-gruppe" class="page" hidden></main>
 <main id="v-training" class="page" hidden></main>

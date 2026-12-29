@@ -27,7 +27,7 @@ const upper = (s) => s.replace(/['.&]/g, "").trim().replace(/\s+/g, "_").toUpper
 const champs = {};
 for (const c of Object.values(raw)) {
   const id = Number(c.key);
-  champs[id] = { name: c.name, op: upper(c.name), tags: c.tags, lanes: [],
+  champs[id] = { name: c.name, op: upper(c.name), tags: c.tags, lanes: [], ...(c.stats.attackrange >= 300 && { rng: 1 }),
     dmg: MAGIC_TANK.includes(c.id) || c.info.magic > c.info.attack ? "AP" : "AD",
     ...(HEAL.includes(c.id) && { heal: 1 }), ...((FRONT.includes(c.id) || c.tags[0] === "Tank") && { front: 1 }) };
 }
@@ -73,6 +73,9 @@ for (const id of Object.keys(items)) if (rawItems[id].from || rawItems[id].gold.
 
 const today = new Date().toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric" });
 await writeFile(root + "data/champs.json", "{\n" + Object.entries(champs).map(([k, v]) => `"${k}":${JSON.stringify(v)}`).join(",\n") + "\n}\n");
+const clean = (a) => a.map((t) => t.replace(/<[^>]*>/g, ""));
+const kits = Object.values(raw).map((c) => `"${c.key}":${JSON.stringify({ me: clean(c.allytips), foe: clean(c.enemytips), s: c.spells.map((s) => [s.name, s.cooldownBurn]) })}`);
+await writeFile(root + "data/kits.json", "{\n" + kits.join(",\n") + "\n}\n");
 await writeFile(root + "data/items.json", "{\n" + Object.entries(items).map(([k, v]) => `"${k}":${JSON.stringify(v)}`).join(",\n") + "\n}\n");
 await writeFile(root + "data/meta.json", JSON.stringify({ patch: patchOf(patch), date: today, lanes: meta }).replace(/("\d+":\{"wr")/g, "\n$1") + "\n");
 

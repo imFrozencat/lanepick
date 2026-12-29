@@ -1,5 +1,6 @@
 import { LANES, mergeMeta, rank, estimate, matchup, versus, summary, tally } from "./score.js";
 import { adapt, ownItems } from "./items.js";
+import { gameplan, focus } from "./plan.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -17,13 +18,13 @@ const icon = (id, dir = "c", alt = "") => sheets ? `<img src="${BLANK}" alt="${e
 // ---------- Zustand ----------
 const KEY = "lanepick";
 const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
-const S = { lane: "MIDDLE", enemy: 84, pool: {}, log: [], code: "", platform: "euw1", me: null, best: 0, onlyMine: false, ...saved,
+const S = { lane: "MIDDLE", enemy: 84, pool: {}, log: [], code: "", platform: "euw1", me: null, best: 0, onlyMine: false, notes: {}, ...saved,
   pick: null, allies: [], foes: [], bans: [], show: 12, games: [], group: null, sync: null, msg: "", quiz: null, streak: 0 };
 const save = () => {
-  const { lane, enemy, pool, log, code, platform, me, best, onlyMine } = S;
-  try { localStorage.setItem(KEY, JSON.stringify({ lane, enemy, pool, log, code, platform, me, best, onlyMine })); } catch { /* privater Modus */ }
+  const { lane, enemy, pool, log, code, platform, me, best, onlyMine, notes } = S;
+  try { localStorage.setItem(KEY, JSON.stringify({ lane, enemy, pool, log, code, platform, me, best, onlyMine, notes })); } catch { /* privater Modus */ }
 };
-let champs = {}, items = {}, base = {}, lanes = {}, config = { live: false };
+let champs = {}, items = {}, kits = {}, base = {}, lanes = {}, config = { live: false };
 const name = (id) => champs[id]?.name || "Unbekannt";
 const games = () => (config.live ? S.games : S.log);
 const pool = () => S.pool[S.lane] || [];
@@ -37,11 +38,11 @@ async function api(path, body) {
 }
 
 // ---------- Draft ----------
+const picks = () => rank({ lanes, lane: S.lane, enemy: S.enemy, games: games(), pool: pool(), blocked: [...S.bans, ...S.foes], allies: S.allies, champs, onlyMine: S.onlyMine });
 function drawDraft() {
   $("lanes").innerHTML = LANES.map(([id, n]) => `<button data-lane="${id}" aria-pressed="${id === S.lane}">${n}</button>`).join("");
   $("onlymine").checked = S.onlyMine;
-  const list = rank({ lanes, lane: S.lane, enemy: S.enemy, games: games(), pool: pool(), blocked: [...S.bans, ...S.foes], allies: S.allies, champs, onlyMine: S.onlyMine });
-  const sel = list.find((x) => x.champ === S.pick) || list[0];
+  const list = picks(), sel = list.find((x) => x.champ === S.pick) || list[0];
   drawStage(sel);
   drawSlots();
   $("listtitle").textContent = S.enemy ? `Beste Picks gegen ${name(S.enemy)}` : `Stärkste Picks auf ${laneName[S.lane]}`;
@@ -97,6 +98,7 @@ function drawDetail(x) {
     <p class="soft">Prozentpunkte gegenüber einem ausgeglichenen Matchup. ${S.enemy ? `${nf(x.meta.n)} Spiele online` : `${nf(x.meta.n)} Spiele online auf dieser Lane`}${sure ? `. ${sure}` : ""}.${x.fit.notes.length ? " " + esc(x.fit.notes.map((t) => t[0].toUpperCase() + t.slice(1)).join(". ")) + "." : ""}</p>
     ${build ? `<h3>Standard-Build</h3><ul class="items">${[...(build.start || []), build.boots, ...(build.core || []), ...(build.more || [])].filter(Boolean).filter((id, i, a) => a.indexOf(id) === i).map((id) => itemLi(id)).join("")}</ul>
       ${build.runes?.length ? `<p><b>Runen:</b> ${build.runes.map(esc).join(", ")}</p>` : ""}${build.skills ? `<p><b>Skills:</b> ${esc(build.skills)}</p>` : ""}` : ""}
+    <p><a href="#spielplan">So spielst du dieses Matchup</a></p>
     <div id="advice"></div>
     ${changes.length ? `<h3>${foe ? `Gegen ${foe} anpassen` : "Gegen dieses Team anpassen"}</h3><ul class="adapt">${changes.map((c) => `<li>${icon(c.id, "i")}<span><b>${esc(items[c.id].name)}</b> ${esc(c.text)}<small>${esc(c.why)}</small></span></li>`).join("")}</ul>` : ""}
     ${mine.length ? `<h3>Das baust du auf ${n}</h3><ul class="items">${mine.map((r) => itemLi(r.id, `<br><span class="soft num">${r.w} von ${r.n} gewonnen</span>`)).join("")}</ul>` : ""}
@@ -107,12 +109,15 @@ function drawDetail(x) {
 
 // Items, Runen und Tipp speziell für das Matchup kommen live vom Server.
 const adviceCache = new Map();
-async function loadAdvice(champ) {
-  const lane = S.lane, enemy = S.enemy, box = $("advice"), key = [lane, champ, enemy].join();
-  if (!config.live || !config.configured || !S.code || !enemy || !box) return;
+async function advice(champ) {
+  const lane = S.lane, enemy = S.enemy, key = [lane, champ, enemy].join();
+  if (!config.live || !config.configured || !S.code || !enemy) return null;
   if (!adviceCache.has(key)) adviceCache.set(key, api(`/matchup?lane=${lane}&champ=${champ}&enemy=${enemy}`).catch(() => (adviceCache.delete(key), null)));
-  const a = await adviceCache.get(key);
-  if (!a || !box.isConnected) return;
+  return adviceCache.get(key);
+}
+async function loadAdvice(champ) {
+  const box = $("advice"), a = await advice(champ);
+  if (!a || !box?.isConnected) return;
   box.innerHTML = `<h3>Meistgespielt in diesem Matchup</h3>${a.style ? `<p><b>${esc(a.style)}.</b></p>` : ""}
     <ul class="items">${[a.boots, ...a.core].map((id) => itemLi(id)).join("")}</ul>
     ${a.runes.length ? `<p><b>Runen:</b> ${a.runes.map(esc).join(", ")}</p>` : ""}${a.tip ? `<p lang="en">${esc(a.tip)} <span class="soft">(OP.GG)</span></p>` : ""}`;
@@ -120,7 +125,7 @@ async function loadAdvice(champ) {
 
 // ---------- Champion-Auswahl ----------
 let target = "enemy";
-const TITLES = { enemy: "Gegner auf deiner Lane", allies: "Pick in deinem Team", foes: "Pick im Gegnerteam", bans: "Gebannte Champions", pool: "Dein Champion-Pool" };
+const TITLES = { me: "Dein Champion", enemy: "Gegner auf deiner Lane", allies: "Pick in deinem Team", foes: "Pick im Gegnerteam", bans: "Gebannte Champions", pool: "Dein Champion-Pool" };
 function openPicker(t) {
   target = t;
   $("pickertitle").textContent = t === "pool" ? `${TITLES.pool} auf ${laneName[S.lane]}` : TITLES[t];
@@ -133,22 +138,55 @@ function drawGrid() {
   const norm = (s) => s.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
   const q = norm($("search").value);
   const share = (id) => lanes[S.lane]?.[id]?.n || 0;
-  const on = target === "pool" ? pool() : target === "enemy" ? [S.enemy] : S[target];
+  const on = target === "pool" ? pool() : target === "enemy" ? [S.enemy] : target === "me" ? [S.pick] : S[target];
   const total = Object.values(lanes[S.lane] || {}).reduce((s, c) => s + c.n, 0);
   const list = Object.keys(champs).map(Number).filter((id) => norm(champs[id].name).includes(q));
   // Beim Lane-Gegner stehen die üblichen Champions der Lane vorn, sonst alphabetisch.
-  const common = (id) => (target === "enemy" || target === "pool") && share(id) > total * 0.004;
+  const common = (id) => ["enemy", "me", "pool"].includes(target) && share(id) > total * 0.004;
   list.sort((a, b) => common(b) - common(a) || champs[a].name.localeCompare(champs[b].name, "de"));
   $("grid").innerHTML = list.map((id) => `<button data-champ="${id}" aria-pressed="${on.includes(id)}">${icon(id)}${esc(name(id))}</button>`).join("") || "<p>Kein Champion mit diesem Namen.</p>";
 }
 function choose(id) {
   const toggle = (a) => (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]);
-  if (target === "enemy") { S.enemy = id; S.pick = null; $("picker").close(); }
+  if (target === "enemy") { S.enemy = id; if (view() === "draft") S.pick = null; $("picker").close(); }
+  else if (target === "me") { S.pick = id; $("picker").close(); }
   else if (target === "pool") { S.pool = { ...S.pool, [S.lane]: toggle(pool()) }; drawGrid(); }
   else if (target === "bans") { S.bans = toggle(S.bans).slice(0, 10); drawGrid(); }
   else { S[target] = toggle(S[target]).slice(0, 4); $("picker").close(); }
   save(); draw();
 }
+
+// ---------- Spielplan ----------
+function drawPlan() {
+  const v = $("v-spielplan"), id = S.pick ?? picks()[0]?.champ, foe = champs[S.enemy], me = champs[id];
+  const tabs = `<div class="lanes" role="group" aria-label="Deine Lane">${LANES.map(([l, n]) => `<button data-lane="${l}" aria-pressed="${l === S.lane}">${n}</button>`).join("")}</div>`;
+  const side = (cls, c, cid, pick, text) => `<div class="side ${cls}">${art(cid)}<div><p>${text}</p><h1>${esc(c?.name || "Noch offen")}</h1><button data-pick="${pick}">${c ? "Wechseln" : "Wählen"}</button></div></div>`;
+  const head = `${tabs}<section class="versus">${side("you", me, id, "me", `Du auf ${laneName[S.lane]}`)}${side("foe", foe, S.enemy, "enemy", "Gegen")}</section>`;
+  if (!me || !foe || id === S.enemy) return void (v.innerHTML = `${head}<div class="page"><p class="note">Wähl zwei verschiedene Champions, dann entsteht hier dein Spielplan.</p></div>`);
+  const m = matchup(lanes, S.lane, id, S.enemy), my = lanes[S.lane][id], their = lanes[S.lane][S.enemy];
+  const p = gameplan({ lane: S.lane, me, foe, wr: m.wr, my, their, kits: { me: kits[id], foe: kits[S.enemy] }, items });
+  const tips = (title, list) => (list?.length ? `<h3>${title}</h3><ul class="tips">${list.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : "");
+  const w = (x) => Math.max(2, Math.min(100, (x - 40) * 5));
+  const line = (x, k) => (x == null ? "<i></i><span class=\"soft\">fehlt</span>" : `<i style="--w:${w(x)}%;--k:${k}"></i><span class="num">${pct(x)}</span>`);
+  const note = `${S.lane}:${id}:${S.enemy}`;
+  v.innerHTML = `${head}<div class="plan"><section>
+      <h2>${p.lead}</h2><p>${pct(m.wr)} erwartete Winrate${m.n ? ` aus ${nf(m.n)} Spielen online` : ", geschätzt aus der Stärke beider Champions"}. ${p.time}</p>
+      <ol class="steps">${p.steps.map(([t, h, list]) => `<li><time>${t}</time><div><h3>${h}</h3>${list.map((x) => `<p>${esc(x)}</p>`).join("")}</div></li>`).join("")}</ol>
+      <p class="soft">Zeiten für Normal und Ranked in Season 2026. Item-Zeitpunkte sind grobe Schätzungen.</p></section>
+    <section><h2>Deine Ziele</h2><ol class="goals">${p.goals.map((g) => `<li>${esc(g)}</li>`).join("")}</ol>
+      <h3>Wer wann stark ist</h3><p class="soft">Winrate nach Spieldauer in Minuten, oben ${esc(me.name)}, unten ${esc(foe.name)}. Die Balken beginnen bei 40 %.</p>
+      <ol class="curve">${p.curve.map((c) => `<li><span>${c.label}</span><div>${line(c.me, "var(--up)")}${line(c.foe, "var(--down)")}</div></li>`).join("")}</ol>
+      <div id="plantip"></div>
+      ${tips(`Gegen ${esc(foe.name)}`, kits[S.enemy]?.foe)}${tips(`Mit ${esc(me.name)}`, kits[id]?.me)}
+      <h3>Abklingzeiten von ${esc(foe.name)}</h3><ul class="tips">${(kits[S.enemy]?.s || []).map(([n, cd], i) => `<li><b>${"QWER"[i]}</b> ${esc(n)}: ${esc(cd)} s</li>`).join("")}</ul>
+      <h3><label for="note">Deine Notizen zu diesem Matchup</label></h3><textarea id="note" data-key="${note}" placeholder="Was hat funktioniert, was nicht?">${esc(S.notes[note])}</textarea><p class="soft">Bleiben in diesem Browser gespeichert.</p></section></div>`;
+  planTip(id);
+}
+async function planTip(champ) {
+  const box = $("plantip"), a = await advice(champ);
+  if (a?.tip && box?.isConnected) box.innerHTML = `<h3>Tipp von OP.GG</h3><p lang="en">${esc(a.tip)}</p>`;
+}
+document.addEventListener("input", (e) => { if (e.target.id === "note") { S.notes[e.target.dataset.key] = e.target.value; save(); } });
 
 // ---------- Bilanz ----------
 const wrBar = (r, label, img) => `<li>${img ?? ""}<span>${label}</span><i style="--w:${r.wr}%;--k:var(--${r.wr >= 50 ? "up" : "down"})"></i><span class="num">${pct(r.wr, 0)} <span class="soft">${r.w}:${r.n - r.w}</span></span></li>`;
@@ -174,7 +212,7 @@ function drawBilanz() {
     v.innerHTML = `<h1>Deine Bilanz</h1><p>Verbinde einmal deinen Account. Danach kennt die Seite deine Winrates je Lane, Champion und Gegner.</p>${msg()}${setupNote() || connectForm("Account verbinden")}`;
     return;
   }
-  const all = games(), rows = all.filter((g) => g.lane === S.lane), t = tally(rows);
+  const all = games(), work = focus(all), rows = all.filter((g) => g.lane === S.lane), t = tally(rows);
   const head = p ? `<h1>${esc(p.name)}<span class="soft">#${esc(p.tag)}</span></h1><p class="soft">${p.tier ? `${esc(p.tier[0] + p.tier.slice(1).toLowerCase())} ${esc(p.division)}, ${p.lp} LP` : "Ohne Rang"}, ${nf(all.length)} Spiele ausgewertet</p>`
     : `<h1>Deine Bilanz</h1><p>Diese Vorschau kann keine Riot-Accounts verbinden. Trag Ergebnisse im Draft von Hand ein, sie bleiben in diesem Browser. Das automatische Laden läuft in der Version auf eurem eigenen Server.</p>`;
   const sync = S.sync ? `<div class="note" role="status">${S.sync.wait ? `Riot bremst kurz, weiter in ${S.sync.wait} s.` : "Spiele werden geladen."} ${nf(S.sync.done)} von ${nf(S.sync.total)}<progress max="${S.sync.total || 1}" value="${S.sync.done}"></progress></div>` : "";
@@ -182,6 +220,7 @@ function drawBilanz() {
   const hard = byEnemy.filter((r) => r.wr < 50).sort((a, b) => a.wr - b.wr || b.n - a.n).slice(0, 6), easy = byEnemy.filter((r) => r.wr >= 50).sort((a, b) => b.wr - a.wr || b.n - a.n).slice(0, 6);
   v.innerHTML = `${head}${msg()}${sync}
     ${p ? `<div class="row"><button class="main" data-act="refresh" ${S.sync ? "disabled" : ""}>Neue Spiele laden</button><button data-act="older" ${S.sync ? "disabled" : ""}>Ältere Spiele laden</button><button class="ghost" data-act="switch">Anderer Account</button></div>` : ""}
+    ${work.length ? `<h3>Daran kannst du arbeiten</h3><ol class="goals">${work.map(([t, x]) => `<li>${esc(t)}<p style="font-weight:400">${esc(x)}</p></li>`).join("")}</ol>` : ""}
     ${all.length ? `<div class="two"><section><h3>Deine Lanes</h3><ol class="bars txt">${LANES.map(([id, n]) => [n, tally(all.filter((g) => g.lane === id))]).filter(([, r]) => r.n).map(([n, r]) => wrBar(r, n)).join("")}</ol></section>
       <section><h3>Lane im Detail</h3><div class="row">${LANES.map(([id, n]) => `<button data-lane="${id}" aria-pressed="${id === S.lane}" class="${id === S.lane ? "main" : ""}">${n}</button>`).join("")}</div>
       <p>${t.n ? `<b class="num">${pct(t.wr)}</b> aus ${nf(t.n)} Spielen auf ${laneName[S.lane]}` : `Noch keine Spiele auf ${laneName[S.lane]}`}</p></section></div>
@@ -279,7 +318,7 @@ function drawTraining() {
 }
 
 // ---------- Steuerung ----------
-const VIEWS = { draft: drawDraft, bilanz: drawBilanz, gruppe: drawGruppe, training: drawTraining };
+const VIEWS = { draft: drawDraft, spielplan: drawPlan, bilanz: drawBilanz, gruppe: drawGruppe, training: drawTraining };
 const view = () => (VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "draft");
 const drawIf = (v) => view() === v && VIEWS[v]();
 function draw() {
@@ -378,7 +417,7 @@ function invite() {
   return true;
 }
 
-[champs, items, base, config] = await Promise.all([get("data/champs.json"), get("data/items.json"), get("data/meta.json"),
+[champs, items, kits, base, config] = await Promise.all([get("data/champs.json"), get("data/items.json"), get("data/kits.json"), get("data/meta.json"),
   get("api/config").then((c) => (c.live ? c : { live: false })).catch(() => ({ live: false }))]);
 lanes = mergeMeta(base, null);
 const invited = config.live && invite();
