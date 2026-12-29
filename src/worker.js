@@ -197,9 +197,11 @@ async function scan(env, api, me, { older }) {
   const start = older ? (me.depth || 0) + 100 : 0;
   const lists = await Promise.all(QUEUES.map((queue) => api.matchIds(me.platform, me.puuid, { queue, start })));
   const ids = [...new Set(lists.flat())];
+  // Botlane-Games ohne gespeicherten Partner kommen noch einmal dran, aber nur unter den neuesten 40: Mehr wertet der Rückblick nicht aus.
   await env.DB.prepare(
     `INSERT OR IGNORE INTO todo (player, match) SELECT ?1, value FROM json_each(?2)
-     WHERE value NOT IN (SELECT match FROM games WHERE player = ?1 AND extra IS NOT NULL) AND value NOT IN (SELECT match FROM skipped WHERE player = ?1)`)
+     WHERE value NOT IN (SELECT match FROM games WHERE player = ?1 AND extra IS NOT NULL
+       AND match NOT IN (SELECT match FROM (SELECT match, lane, extra FROM games WHERE player = ?1 ORDER BY ts DESC LIMIT 40) WHERE lane IN ('BOTTOM', 'UTILITY') AND extra NOT LIKE '%"mt":%')) AND value NOT IN (SELECT match FROM skipped WHERE player = ?1)`)
     .bind(me.player, JSON.stringify(ids)).run();
   if (older) await env.DB.prepare("UPDATE players SET depth = ? WHERE id = ?").bind(start, me.player).run();
   return { found: ids.length, left: await todoCount(env, me.player), end: ids.length === 0 };

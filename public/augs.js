@@ -32,7 +32,7 @@ const WEIGHT = { Burn: 12, Crit: 11, "Auto-Attacks": 10, Slows: 9, Heal: 9, Akti
 // Augments, deren Wirkung direkt an einem Item-Wert hängt, auch wenn der sonst nicht zum Champion gehört.
 const WANTS = { 2: ["Aktiv"], 1002: ["Aktiv"], 3059: ["Mana"], 3063: ["Tankiness"] };
 // OP.GG nennt teils die fertig gestapelte Form. Kaufen kann man nur das Item davor.
-const BUY = { 3121: 3119, 3040: 3003, 3042: 3004 };
+export const BUY = { 3121: 3119, 3040: 3003, 3042: 3004 };
 const NEEDS = ["AP", "AD", "Crit", "Auto-Attacks"];
 
 // Was die Gegner nötig machen. Anti-Heal und Pen braucht man nur einmal, deshalb bekommt es nur das jeweils beste Item.

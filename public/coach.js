@@ -1,6 +1,6 @@
 // Rückblick, Bannempfehlung, Wochenziel, Duo-Finder und Patch-Check. Reine Rechnungen, damit sie sich testen lassen.
 import { tally, matchup, laneWr, duo } from "./score.js";
-import { laneResult } from "./laning.js";
+import { laneResult, wardOnTime } from "./laning.js";
 const nf = (x, d = 0) => Number(x).toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d });
 const sgn = (x) => (x > 0 ? "+" : x < 0 ? "−" : "±") + nf(Math.abs(Math.round(x)));
 const smooth = (r, prior, k) => (100 * r.w + prior * k) / (r.n + k);
@@ -9,7 +9,7 @@ const smooth = (r, prior, k) => (100 * r.w + prior * k) / (r.n + k);
 export function review(g, tl) {
   const t = tl?.[g.match], x = g.x || {}, lane = laneResult(g, tl), good = [], bad = [], sup = g.lane === "UTILITY";
   const put = (ok, w, text, goal) => (ok ? good : bad).push({ w, text, goal });
-  if (t?.g14 != null || t?.g10 != null) { const [m, d] = t.g14 != null ? [14, t.g14] : [10, t.g10]; if (Math.abs(d) > 300) put(d > 0, 5, `Lane ${d > 0 ? "gewonnen" : "verloren"}: ${sgn(d)} Gold gegen deinen Gegner bei Minute ${m}.`, "lane"); else put(true, 2, `Lane even: ${sgn(d)} Gold gegen deinen Gegner bei Minute ${m}.`); }
+  if (t?.g14 != null || t?.g10 != null) { const [m, d] = t.g14 != null ? [14, t.g14] : [10, t.g10]; if (Math.abs(d) > 300) put(d > 0, 5, `Lane ${d > 0 ? "gewonnen" : "verloren"}: ${sgn(d)} Gold gegen deinen Gegner bei Minute ${m}.`, "lane"); else put(true, 2, `Lane even: ${sgn(d)} Gold gegen deinen Gegner bei Minute ${m}.`, "lane"); }
   const c = t?.c10;
   if (!sup && c != null && Math.abs(c) >= 8) put(c > 0, 3, `${sgn(c)} CS gegen deinen Gegner bei Minute 10.`, "cs");
   else if (!sup && c == null && g.csd != null && Math.abs(g.csd) >= 20) put(g.csd > 0, 2, `${sgn(g.csd)} CS gegen deinen Gegner am Ende.`, "cs");
@@ -37,6 +37,7 @@ export const GOALS = {
   deaths: ["Höchstens 5 Tode im Game", (g) => (g.d == null ? null : g.d <= 5), "Nach dem zweiten Tod bewusst safe spielen."],
   cs: ["Bei Minute 10 mindestens so viel CS wie dein Gegner", (g, t) => (t?.c10 == null ? null : t.c10 >= 0), "Zuerst Last Hits, dann Trades."],
   lane: ["Lane mindestens even", (g, t, tl) => { const r = laneResult(g, tl); return r == null ? null : r >= 0; }, "Schau vor dem Game im Spielplan auf Level 1 bis 3."],
+  ward: ["Ward zwischen 1:30 und 3:00", (g, t) => { const w = g.lane === "JUNGLE" ? null : wardOnTime(t); return w == null ? null : Boolean(w); }, "Bei 2:30 kurz raus aus der Lane, warden, dann weiter farmen."],
   wards: ["Mindestens 2 Control Wards", (g) => (g.x?.cw == null ? null : g.x.cw >= 2), "Ein Control Ward bei jedem Recall."],
   kp: ["An der Hälfte der Kills beteiligt", (g) => (g.x?.kp == null ? null : g.x.kp >= 0.5), "Wave crashen, dann zum nächsten Objective."],
 };

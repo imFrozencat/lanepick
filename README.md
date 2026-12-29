@@ -52,6 +52,8 @@ Tipps zu Notizen (`public/notes.js`) und Quizfragen (`public/quiz.js`) entstehen
 
 `public/coach.js` rechnet Rückblick, Wochenziel, Bannempfehlung, Duo-Finder und Patch-Check im Browser aus. `scripts/build-patch.mjs` vergleicht dafür Grund- und Skillwerte der letzten beiden Patches. Der Server merkt sich die Winrates je Patch, deshalb gibt es den Winrate-Vergleich ab dem nächsten Patch.
 
+`public/compare.js` vergleicht nach jedem Game den Plan mit Riots Zeitverlauf: Level 2, Ward vor dem ersten Gank, Ganks, Ziel im 2v2, Farm, Vision, Win Condition, erster Dragon und Build. Auf der Botlane zählen alle vier Spieler. Gewertet wird nur, was der Zeitverlauf belegt. Ward-Positionen und Cooldown-Fenster stehen dort nicht, also fehlen sie. War die Seite im Game offen, gilt die Einschätzung von dort (`plans` im Browser), sonst wird sie aus den aktuellen Daten nachgerechnet. Ändert sich, was `readTimeline` speichert, muss `timelineVersion` in `public/laning.js` steigen.
+
 ## Entwickeln
 
 ```bash

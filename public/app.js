@@ -1,9 +1,10 @@
 import { LANES, mergeMeta, rank, duo, teamNeeds, matchup, versus, summary, tally } from "./score.js";
 import { adapt, ownItems } from "./items.js";
 import { gameplan, focus, duoPlan, keySpell, coach } from "./plan.js";
-import { readTimeline, laneStats, laneResult, jungleHeat, ZONES } from "./laning.js";
+import { readTimeline, timelineVersion, laneStats, laneResult, jungleHeat, ZONES } from "./laning.js";
 import { route, phaseAt, tracking } from "./jungle.js";
 import { review, bans, GOALS, progress, suggestGoal, together, botDuos, patchCheck } from "./coach.js";
+import { planCheck, planTrend, GOAL_OF } from "./compare.js";
 import { rate, word, buildFor } from "./augs.js";
 import { answer, noteList } from "./notes.js";
 import { makeQuestion, KINDS } from "./quiz.js";
@@ -30,11 +31,11 @@ const runeList = (label, list) => (list?.length ? `<h3 class="h4">${label}</h3><
 // ---------- Zustand ----------
 const KEY = "lanepick";
 const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
-const S = { lane: "MIDDLE", enemy: 84, pool: {}, log: [], session: "", key: "", riotId: "", keyType: "temp", keyAt: 0, mine: null, platform: "euw1", me: null, best: 0, onlyMine: false, notes: {}, auto: null, tl: {}, liveOn: true, helper: false, goal: "", seen: "", foesSeen: {}, picksSeen: {}, augs: {}, ...saved, look: { ...LOOK, ...saved.look },
+const S = { lane: "MIDDLE", enemy: 84, pool: {}, log: [], session: "", key: "", riotId: "", keyType: "temp", keyAt: 0, mine: null, platform: "euw1", me: null, best: 0, onlyMine: false, notes: {}, auto: null, tl: {}, liveOn: true, helper: false, goal: "", seen: "", foesSeen: {}, picksSeen: {}, augs: {}, plans: [], ...saved, look: { ...LOOK, ...saved.look },
   pick: null, allies: [], foes: [], bans: [], aram: null, aug: null, draftNote: "", dtab: "picks", mate: null, foe2: null, quizKind: "", live: null, liveKey: "", tryKey: "", tab: "lane", jgl: null, afoes: [], augAll: false, link: null, inGame: false, start: "", minute: 3, tlJob: null, show: 6, games: [], group: null, sync: null, msg: "", quiz: null, streak: 0 };
 const save = () => {
-  const { lane, enemy, pool, log, session, key, riotId, keyType, keyAt, mine, platform, me, best, onlyMine, notes, look, auto, tl, liveOn, helper, goal, seen, foesSeen, picksSeen, augs } = S;
-  try { localStorage.setItem(KEY, JSON.stringify({ lane, enemy, pool, log, session, key, riotId, keyType, keyAt, mine, platform, me, best, onlyMine, notes, look, auto, tl, liveOn, helper, goal, seen, foesSeen, picksSeen, augs })); } catch { /* privater Modus */ }
+  const { lane, enemy, pool, log, session, key, riotId, keyType, keyAt, mine, platform, me, best, onlyMine, notes, look, auto, tl, liveOn, helper, goal, seen, foesSeen, picksSeen, augs, plans } = S;
+  try { localStorage.setItem(KEY, JSON.stringify({ lane, enemy, pool, log, session, key, riotId, keyType, keyAt, mine, platform, me, best, onlyMine, notes, look, auto, tl, liveOn, helper, goal, seen, foesSeen, picksSeen, augs, plans })); } catch { /* privater Modus */ }
 };
 let patch = null, champs = {}, icons = {}, items = {}, kits = {}, base = {}, lanes = {}, config = { live: false };
 const name = (id) => champs[id]?.name || "Unbekannt";
@@ -302,7 +303,7 @@ function drawLive() {
     ${banList.length ? `<section class="box"><h2>Ban-Vorschläge</h2><ol class="banlist">${banList.map((x) => `<li>${icon(x.id)}<div><b>${esc(name(x.id))}</b><small>Du gewinnst geschätzt ${pct(x.wr)} dagegen, ${pct(x.share)} aller Picks auf ${laneName[S.lane]}</small></div></li>`).join("")}</ol></section>` : ""}
     ${pickList.length ? `<h2>${S.enemy ? `Deine besten Picks gegen ${esc(foe.name)}` : "Deine besten Picks"}</h2><ol class="cards">${pickList.map((x) => `<li><button class="pick" data-choose="${x.champ}">${art(x.champ)}<span><b>${esc(name(x.champ))}</b><strong class="num ${x.wr < 50 ? "low" : ""}">${pct(x.wr)}</strong></span><small>${rowText(x)}</small></button></li>`).join("")}</ol>${pickList.some(isRare) ? `<p class="soft">Selten gepickte Champions spielen oft nur Spezialisten. Ohne Übung liegst du eher unter dieser Winrate.</p>` : ""}` : ""}
     ${stage >= 2 ? `${versusHead(id, d ? `<strong class="big num">${pct(d.m.wr)}</strong><small>${d.vs.n ? `Du ${d.vs.w}:${d.vs.n - d.vs.w}` : "erwartet"}</small>` : "<b>VS</b>")}
-      ${d ? `<section class="box hot"><h2>Dein Plan</h2>${duoFacts(id).map((x) => `<p class="soft">${esc(x)}</p>`).join("")}${coachCards(coachFor(id, d.p, d.rec))}${notes.length ? `<h3>Deine Notizen</h3>${notes.map((x) => `<p class="quote">${esc(x.t)}</p>`).join("")}` : ""}</section>` : ""}
+      ${d ? `<section class="box hot"><h2>Dein Plan</h2>${duoFacts(id).map((x) => `<p class="soft">${esc(x)}</p>`).join("")}${coachCards(coachFor(id, d.p, d.rec))}${focusBox()}${notes.length ? `<h3>Deine Notizen</h3>${notes.map((x) => `<p class="quote">${esc(x.t)}</p>`).join("")}` : ""}</section>` : ""}
       <div class="grid2"><section class="box"><h2>Items</h2><div class="build">${row("Start", b?.start)}${row("Core", b?.core)}${row("Boots", [b?.boots])}</div>${b?.skills ? `<p><b>Skill Max:</b> ${esc(b.skills)}</p>` : ""}</section>
         <section class="box">${game || !b?.runes?.length ? "" : `<h2>Vor dem Start einstellen</h2>${runeList("Runes", b.runes)}${runeList("Summoner Spells", b.sums)}`}${change.length ? `<h2>Gegen diese Gegner</h2><ul class="adapt">${change.map((c) => `<li>${icon(c.id, "i")}<span><b>${esc(items[c.id].name)}</b> ${esc(c.text)}<small>${esc(c.why)}</small></span></li>`).join("")}</ul>` : game ? `<h2>Gegen diese Gegner</h2><p>Der übliche Build passt hier ohne Änderung.</p>` : ""}</section></div>
       ${foe ? `<p><a class="button" href="#spielplan">Ganzen Spielplan öffnen</a></p>` : ""}` : ""}`;
@@ -320,8 +321,24 @@ function planData(id) {
   const foe = champs[S.enemy], me = champs[id], m = matchup(lanes, S.lane, id, S.enemy), my = lanes[S.lane][id], their = lanes[S.lane][S.enemy];
   const key = [S.lane, id, S.enemy].join(), a = planAdvice.key === key ? planAdvice.data : null;
   const own = games().filter((g) => g.lane === S.lane && g.enemy === S.enemy), rec = laneStats(own, S.tl), vs = tally(own);
-  if (planAdvice.key !== key) advice(id).then((data) => { planAdvice = { key, data }; if (data && !document.activeElement?.matches("#note")) { drawIf("spielplan"); drawIf("live"); } });
+  if (planAdvice.key !== key) advice(id).then((data) => { planAdvice = { key, data }; notePlan(); if (data && !document.activeElement?.matches("#note")) { drawIf("spielplan"); drawIf("live"); } });
   return { m, my, their, a, rec, vs, p: gameplan({ lane: S.lane, me, foe, wr: m.wr, my, their, kits: { me: kits[id], foe: kits[S.enemy] }, items, advice: a, record: rec }) };
+}
+// Merkt sich, welche Einschätzung du im Game gesehen hast. Daran misst sich danach der Plan-Vergleich.
+function notePlan() {
+  if (S.live?.phase !== "game" || S.live.mode !== "rift" || !champs[S.pick] || !champs[S.enemy] || S.pick === S.enemy) return;
+  const x = { t: Date.now(), l: S.lane, c: S.pick, e: S.enemy, m: planData(S.pick).p.mode }, same = (p) => p.l === x.l && p.c === x.c && p.e === x.e && x.t - p.t < 54e5;
+  // t = zuerst gesehen, u = zuletzt gesehen. So passt der Eintrag auch zu einem Rematch direkt danach.
+  S.plans = [{ ...x, t: S.plans.find(same)?.t || x.t, u: x.t }, ...S.plans.filter((p) => !same(p))].slice(0, 20);
+  save();
+}
+const planFor = (g) => S.plans.find((p) => p.l === g.lane && p.c === g.champ && p.e === g.enemy && p.u > g.ts - 9e5 && p.t < g.ts + (g.x?.l || 60) * 6e4);
+const checkOf = (g, tl) => planCheck({ g, t: tl[g.match], lanes, champs, kits, items, mode: planFor(g)?.m });
+// Was auf dieser Lane zuletzt am häufigsten vom Plan abwich
+const trendOf = (all, tl, lane) => planTrend(all.filter((g) => g.lane === lane && tl[g.match]?.v).sort((a, b) => b.ts - a.ts).slice(0, 10).map((g) => checkOf(g, tl)));
+function focusBox() {
+  const f = S.me === S.mine && config.live ? trendOf(games(), S.tl, S.lane) : null;
+  return f ? `<div class="nextgoal"><span><b>Dein Fokus: ${esc(f.title)}.</b> Das hast du in ${f.miss} von ${f.n} Games verpasst. ${esc(f.tip)}</span></div>` : "";
 }
 function drawPlan() {
   const v = $("v-spielplan"), id = S.pick ?? picks()[0]?.champ, foe = champs[S.enemy], me = champs[id];
@@ -430,7 +447,7 @@ document.addEventListener("input", (e) => {
 const TL_MAX = 40;
 async function loadTimelines() {
   if (S.tlJob || S.sync || !S.key || S.me !== S.mine) return;
-  const id = S.mine, wanted = S.games.filter((g) => g.x?.me && g.x.foe).slice(0, TL_MAX), open = wanted.filter((g) => S.tl[g.match] === undefined);
+  const id = S.mine, wanted = S.games.filter((g) => g.x?.me && g.x.foe).slice(0, TL_MAX), open = wanted.filter((g) => { const t = S.tl[g.match]; return t === undefined || (t && t.v !== timelineVersion(g.x)); });
   const keep = new Set(wanted.map((g) => g.match));
   S.tl = Object.fromEntries(Object.entries(S.tl).filter(([k]) => keep.has(k)));
   if (!open.length) return;
@@ -444,10 +461,11 @@ async function loadTimelines() {
     }
     if (S.mine !== id) break;
     S.tlJob.done++;
+    if (g === S.games[0]) drawIf("live");
     if (S.tlJob.done % 5 === 0) { save(); if (S.tab === "jungle") drawIf("spielplan"); }
   }
   S.tlJob = null;
-  save(); if (!document.activeElement?.matches("input,textarea")) { drawIf("bilanz"); drawIf("spielplan"); }
+  save(); if (!document.activeElement?.matches("input,textarea")) { drawIf("bilanz"); drawIf("spielplan"); drawIf("live"); }
 }
 document.addEventListener("input", (e) => { if (e.target.id === "note") S.draftNote = e.target.value; });
 function addNote(form) {
@@ -505,11 +523,19 @@ function reviewBox(all, tl) {
   const last = [...all].sort((a, b) => b.ts - a.ts).filter((g) => g.k != null).slice(0, 5), g = last.find((x) => x.match === S.review) || last[0];
   if (!g) return "";
   if (S.seen !== last[0].match) { S.seen = last[0].match; save(); drawFrame(); }
-  const r = review(g, tl), ul = (h, l, cls) => (l.length ? `<div><h3 class="h4">${h}</h3><ul class="${cls}">${l.map((x) => `<li>${esc(x.text)}</li>`).join("")}</ul></div>` : "");
+  const c = checkOf(g, tl), has = (k) => c?.rows.some((x) => x.key === k), twice = (x) => (x.goal === "lane" && has("lead")) || (x.goal === "cs" && has("farm")) || (x.goal === "wards" && has("vision"));
+  const r = review(g, tl), good = r.good.filter((x) => !twice(x)), bad = r.bad.filter((x) => !twice(x)), next = GOAL_OF[c?.miss?.key] || r.next, tip = c?.miss && GOAL_OF[c.miss.key] ? c.miss.tip : GOALS[next][2], ul = (h, l, cls) => (l.length ? `<div><h3 class="h4">${h}</h3><ul class="${cls}">${l.map((x) => `<li>${esc(x.text)}</li>`).join("")}</ul></div>` : "");
   return `<section class="box review"><h2>Rückblick</h2><div class="lastgames" role="group" aria-label="Game auswählen">${last.map((x) => `<button data-review="${esc(x.match)}" aria-pressed="${x === g}" class="${x.win ? "won" : "lost"}" aria-label="${esc(name(x.champ))} gegen ${esc(name(x.enemy))}, ${x.win ? "Win" : "Loss"}">${icon(x.champ)}<span>${x.win ? "Win" : "Loss"}</span></button>`).join("")}</div>
-    <p><b>${esc(name(g.champ))} gegen ${esc(name(g.enemy))}</b> auf ${laneName[g.lane]}, ${g.k}/${g.d}/${g.a}, ${new Date(g.ts).toLocaleDateString("de-DE", { day: "numeric", month: "long" })}</p>
-    <div class="grid2">${ul("Lief gut", r.good, "why yes")}${ul("Hat dich gekostet", r.bad, "why")}</div>${!r.good.length && !r.bad.length ? "<p>Ein ausgeglichenes Game ohne große Ausreißer.</p>" : ""}${r.story ? `<p>${r.story}</p>` : ""}
-    <div class="nextgoal"><span><b>Ziel fürs nächste Game:</b> ${GOALS[r.next][0]}. ${GOALS[r.next][2]}</span>${S.goal === r.next ? "" : `<button data-goal="${r.next}">Als Wochenziel nehmen</button>`}</div>${tl[g.match] ? "" : `<p class="soft">Für dieses Game liegt noch kein Zeitverlauf vor, frühe Tode und Gold bei Minute 14 fehlen deshalb.</p>`}</section>`;
+    <p><b>${[g.champ, g.x?.mt?.[1]].filter(Boolean).map((i) => esc(name(i))).join(" und ")} gegen ${[g.enemy, g.x?.f2?.[1]].filter(Boolean).map((i) => esc(name(i))).join(" und ")}</b> auf ${laneName[g.lane]}, ${g.k}/${g.d}/${g.a}, ${new Date(g.ts).toLocaleDateString("de-DE", { day: "numeric", month: "long" })}</p>
+    ${c ? planBox(c, g) : ""}<div class="grid2">${ul(c ? "Lief sonst gut" : "Lief gut", good, "why yes")}${ul(c ? "Hat dich sonst gekostet" : "Hat dich gekostet", bad, "why")}</div>${!c && !r.good.length && !r.bad.length ? "<p>Ein ausgeglichenes Game ohne große Ausreißer.</p>" : ""}${r.story ? `<p>${r.story}</p>` : ""}
+    <div class="nextgoal"><span><b>Ziel fürs nächste Game:</b> ${GOALS[next][0]}. ${esc(tip)}</span>${S.goal === next ? "" : `<button data-goal="${next}">Als Wochenziel nehmen</button>`}</div>${tl[g.match] ? "" : `<p class="soft">Für dieses Game liegt noch kein Zeitverlauf vor. Plan-Vergleich, frühe Tode und Gold bei Minute 14 fehlen deshalb.</p>`}</section>`;
+}
+function planBox(c, g) {
+  const word = (x) => (x.state > 0 ? "Geschafft" : x.key === "build" ? "Anders" : x.state < 0 ? "Verpasst" : "Knapp"), seen = planFor(g), done = c.rows.filter((x) => x.state > 0), open = c.rows.filter((x) => x.state < 1).sort((a, b) => (a.key === "build") - (b.key === "build") || a.state - b.state);
+  const list = (rows) => `<ol>${rows.map((x) => `<li class="${x.state > 0 ? "ok" : x.state < 0 ? "miss" : "near"}"><span class="planmark">${word(x)}</span><div><b>${esc(x.title)}</b><p><span class="soft">Plan:</span> ${esc(x.plan)}</p><p><span class="soft">Im Game:</span> ${esc(x.real)}</p>${x.state < 0 ? `<p class="tip">Nächstes Mal: ${esc(x.tip)}</p>` : ""}</div></li>`).join("")}</ol>`;
+  return `<section class="plancheck"><h3>Plan-Vergleich <span class="soft">${c.ok} von ${c.n} Punkten geschafft</span></h3>${open.length ? list(open) : ""}
+    ${done.length ? `<details><summary><span class="up">Geschafft:</span> ${done.map((x) => esc(x.title)).join(", ")}</summary>${list(done)}</details>` : ""}
+    <p class="soft">${seen ? "Verglichen mit dem Plan, den du im Game gesehen hast." : "Lanepick war in diesem Game nicht offen, der Plan ist nachgerechnet."}${c.duo ? "" : " Partner oder zweiter Gegner fehlen in den Daten, deshalb zählt nur dein direktes Matchup."} Wo ein Ward stand und ob du in einem Cooldown-Fenster getradet hast, verrät Riot nicht. Das fließt nicht ein.</p></section>`;
 }
 function goalBox(all, tl) {
   if (!all.some((g) => g.k != null)) return "";
@@ -643,6 +669,7 @@ function takeLive(live, ended = false) {
       if (fresh && (live.phase === "select" || was?.phase !== "game")) location.hash = "#live";
     }
   }
+  if (live) notePlan();
   // Neues Game, neue Augments
   if (live?.phase === "select" && was?.phase !== "select") S.augs = {};
   save();

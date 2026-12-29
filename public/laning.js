@@ -20,6 +20,10 @@ export const ZONES = {
 };
 export const TOPSIDE = "ERTO", BOTSIDE = "erUo";
 
+// Ändert sich, was hier herauskommt, steigt die Version und die Seite liest ihre Zeitverläufe einmal neu ein.
+export const timelineVersion = (x) => (x?.mt ? 3 : 2);
+// Ein normaler Ward hält nur 90 bis 120 Sekunden. Gegen den ersten Gank um 3:00 zählt also einer ab 1:30, ein Control Ward immer.
+export const wardOnTime = (t) => (t?.w ? t.w.find(([s, , control]) => s <= 180 && (control || s >= 90)) || false : null);
 // Ein Zeitverlauf -> das Wenige, was für Laning und Jungle zählt.
 export function readTimeline(t, x) {
   const frames = t?.info?.frames;
@@ -33,8 +37,8 @@ export function readTimeline(t, x) {
     z += j ? zone(j.x, j.y, x.s === 200) : "-";
     if (j && me && x.jg !== x.foe && Math.hypot(j.x - me.x, j.y - me.y) < NEAR) near.push(m);
   }
-  const deaths = [], ganked = [], solo = [0, 0];
-  for (const e of frames.flatMap((f) => f.events || [])) {
+  const deaths = [], ganked = [], solo = [0, 0], events = frames.flatMap((f) => f.events || []);
+  for (const e of events) {
     if (e.type !== "CHAMPION_KILL" || e.timestamp > LANING * 6e4) continue;
     const m = Math.floor(e.timestamp / 6e4), help = e.assistingParticipantIds || [];
     if (e.victimId === x.me) {
@@ -43,7 +47,15 @@ export function readTimeline(t, x) {
       if (e.killerId === x.foe && !help.length) solo[1]++;
     } else if (e.victimId === x.foe && e.killerId === x.me && !help.length) solo[0]++;
   }
-  return { g10: diff(10, (p) => p.totalGold), c10: diff(10, cs), x10: diff(10, (p) => p.xp), g14: diff(14, (p) => p.totalGold), cs10: at(10, x.me) ? cs(at(10, x.me)) : null, z, near, deaths, ganked, solo };
+  // Für den Plan-Vergleich. mt und f2 sind Partner und zweiter Gegner auf der Botlane, v sagt, ob sie schon dabei waren.
+  const mt = x.mt?.[0], f2 = x.f2?.[0], sec = (e) => Math.round(e.timestamp / 1000), kills = events.filter((e) => e.type === "CHAMPION_KILL" && e.timestamp <= LANING * 6e4), by = (e, id) => id && (e.killerId === id || (e.assistingParticipantIds || []).includes(id));
+  const level = events.some((e) => e.type === "LEVEL_UP") ? [x.me, x.foe, mt, f2].map((id) => { const e = id && events.find((e) => e.type === "LEVEL_UP" && e.participantId === id && e.level === 2); return e ? sec(e) : null; }) : null;
+  const placed = events.filter((e) => e.type === "WARD_PLACED" && /WARD|TRINKET/.test(e.wardType)), dragon = events.find((e) => e.type === "ELITE_MONSTER_KILL" && e.monsterType === "DRAGON"), four = [x.me, mt, x.foe, f2].map((id) => id && at(14, id)?.totalGold);
+  const plan = { v: timelineVersion(x), lv: level, w: placed.length ? placed.filter((e) => e.timestamp <= 24e4 && [x.me, mt].includes(e.creatorId)).map((e) => [sec(e), e.creatorId === x.me ? 0 : 1, e.wardType === "CONTROL_WARD" ? 1 : 0]) : null,
+    fd: [x.me, mt].map((id) => kills.filter((e) => id && e.victimId === id && e.timestamp <= 21e4).map(sec)), gm: x.jg && x.jg !== x.foe ? kills.filter((e) => mt && e.victimId === mt && by(e, x.jg)).map((e) => Math.floor(e.timestamp / 6e4)) : [],
+    hit: [x.foe, f2].map((id) => kills.filter((e) => id && e.victimId === id && (by(e, x.me) || by(e, mt))).length), d14: four.every(Boolean) ? four[0] + four[1] - four[2] - four[3] : null,
+    td: kills.filter((e) => e.timestamp <= 6e5 && by(e, x.me)).length, dr: dragon ? [sec(dragon), dragon.killerTeamId === x.s ? 1 : 0] : null };
+  return { ...plan, g10: diff(10, (p) => p.totalGold), c10: diff(10, cs), x10: diff(10, (p) => p.xp), g14: diff(14, (p) => p.totalGold), cs10: at(10, x.me) ? cs(at(10, x.me)) : null, z, near, deaths, ganked, solo };
 }
 
 // Von +300 bis −300 Gold bei Minute 14 ist die Lane even. Ohne Zeitverlauf ist der Goldstand unbekannt (null) und die Lane zählt nicht mit:

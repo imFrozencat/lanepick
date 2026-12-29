@@ -61,11 +61,12 @@ const ROAM = {
   BOTTOM: ["Spielt um Wave-Prio vor jedem Dragon: 60 Sekunden vorher pushen, dann Vision.", "Nach dem ersten Tower mit dem Support auf Mid swappen. Dort farmst du sicherer.", "Geht der Enemy Support roamen, ist das euer 2v1-Fenster."],
   UTILITY: ["Roam Mid, wenn deine Wave gecrasht ist oder dein ADC recallt. Nie, wenn er allein unter Tower steht.", "Vor Dragon und Grubs 60 Sekunden früher Vision holen, nie allein.", "Matcht der Enemy Support jeden Roam? Dann bleib und spiel das 2v1, sobald er weg ist."],
 };
+export const CS10 = { TOP: 70, JUNGLE: 60, MIDDLE: 75, BOTTOM: 75 };
 const GOALS = {
-  TOP: ["70 CS bei Minute 10", "Höchstens ein Tod vor Minute 10", "Ein guter Teleport für Dragon oder Grubs"],
-  JUNGLE: ["Full Clear bis etwa 3:00 bis 3:15", "60 CS bei Minute 10", "45 Sekunden vor Dragon und Grubs in der Nähe sein"],
-  MIDDLE: ["75 CS bei Minute 10", "Höchstens ein Tod vor Minute 10", "Nach jedem Crash: Ward, Roam oder Recall"],
-  BOTTOM: ["75 CS bei Minute 10", "Höchstens ein Tod vor Minute 10", "In Teamfights immer das nächste sichere Target hitten"],
+  TOP: [`${CS10.TOP} CS bei Minute 10`, "Höchstens ein Tod vor Minute 10", "Ein guter Teleport für Dragon oder Grubs"],
+  JUNGLE: ["Full Clear bis etwa 3:00 bis 3:15", `${CS10.JUNGLE} CS bei Minute 10`, "45 Sekunden vor Dragon und Grubs in der Nähe sein"],
+  MIDDLE: [`${CS10.MIDDLE} CS bei Minute 10`, "Höchstens ein Tod vor Minute 10", "Nach jedem Crash: Ward, Roam oder Recall"],
+  BOTTOM: [`${CS10.BOTTOM} CS bei Minute 10`, "Höchstens ein Tod vor Minute 10", "In Teamfights immer das nächste sichere Target hitten"],
   UTILITY: ["Trinket nie auf zwei Ladungen liegen lassen", "Bei jedem Recall ein Control Ward", "45 Sekunden vor jedem Dragon Vision legen"],
 };
 const FIGHT = {
@@ -188,6 +189,8 @@ const HIT = (foe, foe2, champs, kits) => {
   const k = tank && keySpell(kits[tank === a ? foe : foe2]);
   return tank ? `${tank.name} hält viel aus. Euer Ziel ist ${soft.name}${k ? `, sobald ${tank.name} ${k.key} weg ist` : ""}.` : "Beide sind squishy. Hittet gemeinsam den, der zuerst zu weit vorn steht, statt euch aufzuteilen.";
 };
+// Wer ist wann stark, zu viert gerechnet: über 0 heißt, euer Duo ist im Vergleich eher in kurzen Games stark. null, wenn Werte fehlen.
+export const duoPace = (len) => { const ok = len?.length === 4 && len.every((l) => l?.[0] != null && l?.[4] != null), d = (i) => (len[0][i] + len[1][i] - len[2][i] - len[3][i]) / 2; return ok ? d(0) - d(4) : null; };
 export function coach({ lane, me, mate, foe, foe2, jgl, champs, kits, plan, len, record }) {
   const C = (id) => champs[id], out = [], duo = lane === "BOTTOM" || lane === "UTILITY", full = duo && mate && foe2, sec = (k) => Math.round(k.cd), key = (id) => id && keySpell(kits[id]);
   const gank = jgl ? `${C(jgl).name} kann ab etwa 3:00 bei euch sein.` : "Ab etwa 3:00 ist der erste Gank möglich.";
@@ -203,11 +206,10 @@ export function coach({ lane, me, mate, foe, foe2, jgl, champs, kits, plan, len,
     if (foe2) out.push(["Wen ihr hittet", HIT(foe, foe2, champs, kits)]);
     const own = [me, mate].map((id) => [id, key(id)]).filter(([, k]) => k);
     out.push(["Gank-Gefahr", `${gank} Wardet bis 2:45 den River oder den Tri-Brush.${own.length ? ` Hebt ${own.map(([id, k]) => `${C(id).name} ${k.key} (${k.name})`).join(" und ")} dafür auf.` : ""}`]);
-    // Zu viert gerechnet: Durchschnitt beider Duos in kurzen und langen Games.
-    if (full && len.every((l) => l?.[0] != null && l?.[4] != null)) {
-      const d = (i) => (len[0][i] + len[1][i] - len[2][i] - len[3][i]) / 2, early = d(0), late = d(4);
-      out.push(["So gewinnt ihr", early - late > 2 ? "Euer Duo ist in kurzen Games stärker als das andere. Holt euch früh Plates und Dragons und zieht das Game nicht in die Länge."
-        : late - early > 2 ? "Euer Duo ist in langen Games stärker als das andere. Even aus der Lane zu gehen ist schon ein Erfolg, nehmt keine 50/50-Fights." : "Beide Duos sind ähnlich schnell stark. Saubere Waves und der erste Dragon entscheiden."]);
+    const pace = full ? duoPace(len) : null;
+    if (pace != null) {
+      out.push(["So gewinnt ihr", pace > 2 ? "Euer Duo ist in kurzen Games stärker als das andere. Holt euch früh Plates und Dragons und zieht das Game nicht in die Länge."
+        : pace < -2 ? "Euer Duo ist in langen Games stärker als das andere. Even aus der Lane zu gehen ist schon ein Erfolg, nehmt keine 50/50-Fights." : "Beide Duos sind ähnlich schnell stark. Saubere Waves und der erste Dragon entscheiden."]);
     } else { const d = plan.early - plan.late, [a, b] = [C(me).name, C(foe).name];
       out.push(["So gewinnt ihr", d > 2 ? `${a} ist früher stark als ${b}. Holt euch in der Lane einen Lead und spielt auf ein kurzes Game.` : d < -2 ? `${a} ist später stärker als ${b}. Geht even aus der Lane und nehmt lange Games an.` : `${a} und ${b} sind ähnlich schnell stark. Es entscheidet, wer die Lane sauberer spielt.`]); }
   } else {

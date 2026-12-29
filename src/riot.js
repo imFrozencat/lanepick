@@ -65,12 +65,14 @@ export function parseMatch(m) {
   const cs = (p) => (p.totalMinionsKilled || 0) + (p.neutralMinionsKilled || 0);
   const rows = [], round = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : undefined);
   // Laning, Sicht und Kampf aus Riots "challenges". s = Seite, me/foe/jg = Spielernummern im Zeitverlauf.
+  // Auf der Botlane gehören Partner und zweiter Gegner dazu: mt und f2 = [Spielernummer, Champion]. jc = Champion des Enemy Junglers.
+  const duo = { BOTTOM: "UTILITY", UTILITY: "BOTTOM" }, second = (team, lane) => { const l = i.participants.filter((q) => q.teamId === team && q.teamPosition === duo[lane]); return l.length === 1 ? [l[0].participantId, l[0].championId] : null; };
   const extra = (p, e) => {
     const c = p.challenges || {}, jg = i.participants.find((q) => q.teamId !== p.teamId && q.teamPosition === "JUNGLE");
     return { s: p.teamId, l: Math.round(i.gameDuration / 60), lp: round(c.laningPhaseGoldExpAdvantage), el: round(c.earlyLaningPhaseGoldExpAdvantage),
       c10: Number.isFinite(c.laneMinionsFirst10Minutes) ? Math.round(c.laneMinionsFirst10Minutes + (c.jungleCsBefore10Minutes || 0)) : undefined, sk: c.soloKills, pl: c.turretPlatesTaken,
       kp: round(c.killParticipation), dm: round(c.teamDamagePercentage), v: round(c.visionScorePerMinute), cw: c.controlWardsPlaced ?? p.visionWardsBoughtInGame,
-      me: p.participantId, foe: e.participantId, jg: jg?.participantId };
+      me: p.participantId, foe: e.participantId, jg: jg?.participantId, jc: jg?.championId, ...(duo[p.teamPosition] && { mt: second(p.teamId, p.teamPosition), f2: second(e.teamId, p.teamPosition) }) };
   };
   for (const p of i.participants) {
     if (!LANES.includes(p.teamPosition)) continue;
