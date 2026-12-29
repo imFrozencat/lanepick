@@ -5,6 +5,11 @@ import { review, GOALS, progress, suggestGoal, monday, bans, together, botDuos, 
 import { mergeMeta, LANES } from "../public/score.js";
 const load = async (f) => JSON.parse(await readFile(new URL(`../public/data/${f}.json`, import.meta.url)));
 const [meta, patch, champs] = await Promise.all(["meta", "patch", "champs"].map(load)), lanes = mergeMeta(meta);
+test("Gegnerfarbe ist rot und bei rötlicher eigener Farbe das Gegenstück", async () => {
+  const { foeColor } = await import("../public/look.js");
+  assert.equal(foeColor("#a8e6b0"), "#ff5a5f"); assert.equal(foeColor("#ff8a80"), "#58c7ff");
+  for (const c of Object.values(champs)) assert.match(foeColor(c.pal[0]), /^#[\da-f]{6}$/, c.name);
+});
 const g = (o = {}) => ({ match: "m1", ts: 0, lane: "MIDDLE", champ: 103, enemy: 84, win: 1, k: 5, d: 2, a: 5, csd: 0, x: { s: 100, kp: 0.5, cw: 2 }, ...o });
 const t = (o = {}) => ({ g10: 0, g14: 0, c10: 0, deaths: [], ganked: [], solo: [0, 0], ...o });
 

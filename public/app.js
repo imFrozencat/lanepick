@@ -7,7 +7,7 @@ import { review, bans, GOALS, progress, suggestGoal, together, botDuos, patchChe
 import { answer, noteList } from "./notes.js";
 import { makeQuestion, KINDS } from "./quiz.js";
 import { fromLive, PARTNER } from "./live.js";
-import { RAMMUS, MIN_GAMES, LOOK, autoLook, resolve } from "./look.js";
+import { RAMMUS, MIN_GAMES, LOOK, autoLook, resolve, foeColor } from "./look.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -57,7 +57,7 @@ let shown = null;
 function applyLook() {
   const login = view() === "anmeldung", { bg, tone: t } = login ? { bg: RAMMUS, tone: RAMMUS } : resolve(S.look, S.auto);
   const root = document.documentElement.style, [acc, l, r] = (champs[t] || champs[RAMMUS]).pal;
-  root.setProperty("--acc", acc); root.setProperty("--l", l); root.setProperty("--r", r);
+  root.setProperty("--acc", acc); root.setProperty("--foe", foeColor(acc)); root.setProperty("--l", l); root.setProperty("--r", r);
   root.setProperty("--blur", (login ? 0 : S.look.blur) + "px");
   document.body.classList.toggle("login", login);
   if (shown === bg) return;
@@ -271,7 +271,7 @@ function drawPlan() {
   const v = $("v-spielplan"), id = S.pick ?? picks()[0]?.champ, foe = champs[S.enemy], me = champs[id];
   const m = me && foe && id !== S.enemy ? matchup(lanes, S.lane, id, S.enemy) : null, my = lanes[S.lane][id], their = lanes[S.lane][S.enemy];
   const key = [S.lane, id, S.enemy].join(), a = planAdvice.key === key ? planAdvice.data : null;
-  const side = (c, cid, pick, text) => `<div class="vside">${art(cid)}<div><small>${text}</small><b>${esc(c?.name || "Noch offen")}</b><button data-pick="${pick}">${c ? "Wechseln" : "Wählen"}</button></div></div>`;
+  const side = (c, cid, pick, text) => `<div class="vside ${pick === "enemy" ? "is-foe" : "is-me"}">${art(cid)}<div><small>${text}</small><b>${esc(c?.name || "Noch offen")}</b><button data-pick="${pick}">${c ? "Wechseln" : "Wählen"}</button></div></div>`;
   const head = (mid) => `<section class="versus">${side(me, id, "me", `Du, ${laneName[S.lane]}`)}<div class="mid">${mid}</div>${side(foe, S.enemy, "enemy", "Gegner")}</section>`;
   if (!m) { top("Spielplan"); return void (v.innerHTML = head("<b>VS</b>") + `<p class="note">Wähl zwei verschiedene Champions, dann entsteht hier dein Spielplan.</p>`); }
   const own = games().filter((g) => g.lane === S.lane && g.enemy === S.enemy), rec = laneStats(own, S.tl), vs = tally(own);
@@ -306,7 +306,7 @@ function duoBox(id) {
   const other = PARTNER[S.lane];
   if (!other) return "";
   const d = duoPlan({ lane: S.lane, me: id, mate: S.mate, foe: S.enemy, foe2: S.foe2, champs, kits, pair: duo(lanes, S.lane, id, S.mate), enemyPair: duo(lanes, S.lane, S.enemy, S.foe2) });
-  const slot = (c, key, text) => `<button class="slotline" data-pick="${key}">${c ? icon(c) : ""}<span><small>${text}</small>${c ? esc(name(c)) : "Wählen"}</span></button>`, w = other === "UTILITY" ? "Support" : "ADC";
+  const slot = (c, key, text) => `<button class="slotline ${key === "foe2" ? "is-foe" : ""}" data-pick="${key}">${c ? icon(c) : ""}<span><small>${text}</small>${c ? esc(name(c)) : "Wählen"}</span></button>`, w = other === "UTILITY" ? "Support" : "ADC";
   return `<section class="box hot"><h3>2v2 auf der Botlane</h3><div class="row">${slot(S.mate, "mate", `Dein ${w}`)}${slot(S.foe2, "foe2", `Enemy ${w}`)}</div>
     ${d.facts.map((x) => `<p>${esc(x)}</p>`).join("")}<ul class="tips">${d.tips.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>${d.open.length ? `<p class="soft">Noch offen: ${esc(d.open.join(" und "))}. Bis dahin zählt nur, was schon feststeht.</p>` : ""}</section>`;
 }
@@ -621,13 +621,13 @@ function drawTraining() {
   // Du links, der Gegner rechts. Bei Pick-Fragen steht links, was du gewählt hast.
   const mine = q.me || (done && q.kind === "pick" ? q.answer : null);
   $("v-training").classList.toggle("duel", Boolean(q.enemy));
-  $("v-training").innerHTML = `<aside>${mine ? `<div class="foe">${art(mine)}<div><small>${q.me ? "Du spielst" : "Dein Pick"}</small><h2>${esc(name(mine))}</h2></div></div>` : ""}
+  $("v-training").innerHTML = `<aside>${mine ? `<div class="foe is-me">${art(mine)}<div><small>${q.me ? "Du spielst" : "Dein Pick"}</small><h2>${esc(name(mine))}</h2></div></div>` : ""}
       <div class="count"><div><b class="num">${S.streak}</b><span class="soft">in Folge</span></div><div><b class="num">${S.best}</b><span class="soft">Rekord</span></div></div></aside>
     <div class="main-col"><div class="tabs" role="group" aria-label="Art der Fragen">${KINDS.map(([k, n]) => `<button data-kind="${k}" aria-pressed="${S.quizKind === k}">${n}</button>`).join("")}</div>
       <p class="ask">${esc(q.text)}</p>
       <div class="answers ${q.options[0].champ ? "" : q.options[0].item ? "withitem" : "words"}">${q.options.map((o) => `<button data-answer="${esc(o.key)}" ${done ? "disabled" : ""} class="pick ${done && o.key === q.right ? "right" : done && o.key === q.answer ? "wrong" : ""}">${face(o)}<span><b>${label(o)}</b>${done && o.value ? `<strong class="num">${pct(o.value)}</strong>` : ""}</span></button>`).join("")}</div>
       <div role="status">${done ? `<div class="verdict"><span class="${ok ? "up" : "down"}">${ok ? "Richtig." : `Leider falsch. Richtig ist: ${label(get(q.right))}.`}</span><button class="main" data-act="next">Nächste Frage</button></div>
-        <section class="box"><h3>Warum?</h3><ul class="why">${[get(q.right), ...q.options.filter((o) => o.key !== q.right).sort((a, b) => (b.key === q.answer) - (a.key === q.answer))].map((o) => `<li class="${o.key === q.right ? "yes" : "no"}"><b>${label(o)}${o.key === q.answer && !ok ? " (deine Antwort)" : ""}</b><span>${esc(o.why)}</span></li>`).join("")}</ul><p class="soft">${esc(q.source)}</p></section>` : ""}</div></div>${q.enemy ? `<aside><div class="foe">${art(q.enemy)}<div><small>Dein Gegner</small><h2>${esc(name(q.enemy))}</h2></div></div></aside>` : ""}`;
+        <section class="box"><h3>Warum?</h3><ul class="why">${[get(q.right), ...q.options.filter((o) => o.key !== q.right).sort((a, b) => (b.key === q.answer) - (a.key === q.answer))].map((o) => `<li class="${o.key === q.right ? "yes" : "no"}"><b>${label(o)}${o.key === q.answer && !ok ? " (deine Antwort)" : ""}</b><span>${esc(o.why)}</span></li>`).join("")}</ul><p class="soft">${esc(q.source)}</p></section>` : ""}</div></div>${q.enemy ? `<aside><div class="foe is-foe">${art(q.enemy)}<div><small>Dein Gegner</small><h2>${esc(name(q.enemy))}</h2></div></div></aside>` : ""}`;
 }
 
 // ---------- ARAM und Arena ----------

@@ -3,7 +3,7 @@
 @property --acc{syntax:"<color>";inherits:true;initial-value:#ffd98a}
 @property --l{syntax:"<color>";inherits:true;initial-value:#2c4a28}
 @property --r{syntax:"<color>";inherits:true;initial-value:#7a4c1a}
-:root{color-scheme:dark;--ink:#fff;--soft:#d9d7e4;--up:#83e6c3;--down:#ffa898;--dark:#14101f;--line:rgba(255,255,255,.2);--card:rgba(255,255,255,.1);--btn:rgba(255,255,255,.18);--field:rgba(8,6,16,.5);--blur:6px}
+:root{color-scheme:dark;--ink:#fff;--soft:#d9d7e4;--up:#83e6c3;--down:#ffa898;--foe:#ff5a5f;--dark:#14101f;--line:rgba(255,255,255,.2);--card:rgba(255,255,255,.1);--btn:rgba(255,255,255,.18);--field:rgba(8,6,16,.5);--blur:6px}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 h1:focus{outline:none}
@@ -272,6 +272,11 @@ dialog::backdrop{background:rgba(8,6,16,.6)}
 #grid img{width:56px;height:56px;border-radius:14px}
 *{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.35) transparent}
 
+.is-me:has(>img,>svg){border:2px solid var(--acc)}.is-foe:has(>img,>svg){border:2px solid var(--foe);box-shadow:0 0 26px color-mix(in srgb,var(--foe) 35%,transparent)}
+.foe.is-foe>div{background:color-mix(in srgb,var(--foe) 20%,transparent)}.vside.is-foe>div{background:linear-gradient(transparent,color-mix(in srgb,var(--foe) 28%,rgba(8,6,16,.92)) 62%)}
+.is-foe small:first-child,.is-foe h2{color:color-mix(in srgb,var(--foe) 55%,#fff)}.is-foe small:first-child{font-weight:600}.vside.is-foe b{color:color-mix(in srgb,var(--foe) 55%,#fff)}
+#foeslots img,[data-drop=foes] img,.slotline.is-foe img{box-shadow:0 0 0 2px var(--foe)}
+.slotline.is-foe:has(>img){border:0;box-shadow:none}
 /* Du links, Gegner rechts, auch auf schmalen Fenstern */
 .duel .answers.withitem{grid-template-columns:repeat(2,minmax(0,1fr))}
 .duel{grid-template-columns:clamp(230px,17vw,320px) minmax(0,1fr) clamp(230px,17vw,320px)}
