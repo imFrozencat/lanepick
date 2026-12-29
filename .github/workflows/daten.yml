@@ -1,0 +1,50 @@
+# Holt jede Woche neue Champions, Items, Augments, Bilder und Patch-Änderungen.
+# Online geht das nur, wenn die Daten plausibel sind und alle Tests bestehen. Sonst bleibt der alte Stand.
+name: Daten aktualisieren
+
+on:
+  schedule:
+    - cron: "23 3 * * 4" # donnerstags früh, Patches kommen meist mittwochs
+  workflow_dispatch: # von Hand: Actions, Daten aktualisieren, Run workflow
+  push: # und einmal, wenn sich dieser Ablauf selbst ändert
+    branches: [main]
+    paths: [.github/workflows/daten.yml]
+
+permissions:
+  contents: write # nur um die neuen Daten zu speichern
+
+concurrency:
+  group: daten
+
+jobs:
+  daten:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false # Bauskripte und Pakete bekommen keinen Schreibzugriff
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Daten holen
+        run: npm run data
+      - name: Daten prüfen
+        id: check
+        run: node scripts/check-data.mjs
+      - name: Tests
+        run: npm test
+      - name: Speichern
+        env:
+          TITLE: ${{ steps.check.outputs.title }}
+          TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data public/img
+          if git diff --cached --quiet; then echo "Nichts Neues."; exit 0; fi
+          git commit -q -m "$TITLE"
+          git pull -q --rebase origin main
+          git push -q "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main

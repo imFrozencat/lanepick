@@ -3,7 +3,7 @@
 // Block: hält einzelne Skills oder Geschosse auf (Spell Shield, Wind Wall).
 export const EXTRA = {
   Aatrox: { W: ["CC", "dragged"] }, Alistar: { W: ["CC", "knocking the target back"] }, AurelionSol: { W: ["Mobility", "flies"] }, Caitlyn: { E: ["Mobility", "recoil knocks Caitlyn back"] },
-  Cassiopeia: { W: ["CC", "cannot use Movement"] }, Chogath: { Q: ["CC", "launch"], W: ["CC", "Silencing"] }, Corki: { W: ["Mobility", "flies"] }, Draven: { E: ["CC", "knocking them aside"] },
+  Cassiopeia: { W: ["CC", "cannot use Movement"] }, Chogath: { Q: ["CC", "popping enemy"], W: ["CC", "Silencing"] }, Corki: { W: ["Mobility", "flies"] }, Draven: { E: ["CC", "knocking them aside"] },
   Fiddlesticks: { E: ["CC", "silencing"] }, Garen: { Q: ["CC", "silencing"] }, Hecarim: { E: ["CC", "knocks the target back"] }, Hwei: { E: ["CC", "crowd control"] }, Jayce: { E: ["CC", "knocks them back"] },
   Kayn: { E: ["Mobility", "through terrain"] }, Lulu: { W: ["CC", "can't attack"] }, Lux: { Q: ["CC", "binds"], W: ["Shield", "protecting"] }, Morgana: { Q: ["CC", "binds"], E: ["Block", "barrier|shield|disabl"] },
   Nocturne: { W: ["Block", "barrier"] }, Riven: { E: ["Mobility", "steps forward"] }, Sejuani: { Q: ["Mobility", "charges forward"] }, Sivir: { E: ["Block", "blocks a single enemy ability"] },

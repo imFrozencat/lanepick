@@ -42,7 +42,8 @@ function versus(rows, foes, fit, tags) {
   const give = (r, n, text) => { r.score = clamp(r.score + n, 1, 100); if (text) r.why.unshift([null, text]); };
   const ok = rows.filter((r) => r.score > 20), best = (th) => ok.filter((r) => tags.items[r.id][0].includes(th)).sort((a, b) => b.score - a.score)[0];
   const pen = front.length >= need && best("Pen"), anti = heal.length >= need && best("Anti-Heal");
-  if (anti) give(anti, 26, `Anti-Heal gegen ${names(heal)}`);
+  // Mortal Reminder und Lord Dominik's schließen sich aus. Gegen Heal muss das mit Anti-Heal gewinnen, auch wenn das andere üblicher ist.
+  if (anti) give(anti, Math.max(26, ...rows.filter((r) => r !== anti && r.group && r.group === anti.group).map((r) => r.score + 1 - anti.score)), `Anti-Heal gegen ${names(heal)}`);
   if (pen && pen !== anti) give(pen, 10, `Pen gegen ${names(front)}`);
   if (foes.length < 2) return;
   const side = ap >= 0.6 ? ["MR", "Armor", "Magic Damage"] : ap <= 0.4 ? ["Armor", "MR", "Physical Damage"] : null;

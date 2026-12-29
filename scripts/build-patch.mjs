@@ -59,6 +59,7 @@ await Promise.all(Array.from({ length: 12 }, async () => {
     } catch (e) { miss.push(c.id + " " + e.message.slice(0, 40)); }
   }
 }));
+if (miss.length > Object.keys(b).length * 0.2) throw new Error(`Community Dragon unvollständig: ${miss.length} Champions ohne Skilldaten. Nichts geändert.`);
 const order = Object.fromEntries(Object.entries(res).map(([id, l]) => [id, l.slice(0, 12)]));
 await writeFile(root + "patch.json", JSON.stringify({ from: patchOf(old), to: patchOf(now), champs: order }));
 console.log(`Patch ${patchOf(old)} → ${patchOf(now)}: ${Object.keys(res).length} Champions geändert, ohne Skilldaten:`, miss.join(", ") || "keine");

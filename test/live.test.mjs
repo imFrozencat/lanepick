@@ -25,9 +25,9 @@ test("Champ Select füllt Lane, Gegner, Partner und Bans", () => {
 });
 test("Duo zählt nur mit Partner und bleibt begrenzt", () => {
   assert.equal(duo(lanes, "BOTTOM", 222, null).points, 0);
-  assert.ok(duo(lanes, "BOTTOM", 222, 412).n > 1000);
-  const { "412": _, ...rest } = lanes.BOTTOM[222].duo, flip = { ...lanes, BOTTOM: { ...lanes.BOTTOM, 222: { ...lanes.BOTTOM[222], duo: rest } } };
-  assert.ok(duo(flip, "BOTTOM", 222, 412).n > 1000, "fehlt das Paar beim ADC, zählen die Daten des Supports");
+  const pair = (adc, sup) => ({ ...lanes, BOTTOM: { ...lanes.BOTTOM, 222: { ...lanes.BOTTOM[222], duo: adc } }, UTILITY: { ...lanes.UTILITY, 412: { ...lanes.UTILITY[412], duo: sup } } });
+  assert.deepEqual([duo(pair({ 412: [53, 2000] }, {}), "BOTTOM", 222, 412).n, duo(pair({}, {}), "BOTTOM", 222, 412).n], [2000, 0]);
+  assert.equal(duo(pair({}, { 222: [53, 1500] }), "BOTTOM", 222, 412).n, 1500, "fehlt das Paar beim ADC, zählen die Daten des Supports");
   for (const a in lanes.BOTTOM) for (const b in lanes.UTILITY) assert.ok(Math.abs(duo(lanes, "BOTTOM", a, b).points) <= 4);
   assert.ok(!rank({ lanes, lane: "BOTTOM", enemy: 51, mate: 412, allies: [412], champs }).some((x) => !Number.isFinite(x.wr)));
 });
@@ -66,7 +66,7 @@ test("Notizen: Frage erkannt, Tipp passt, für jeden Champion ohne Lücken", () 
   assert.match(t("Was mache ich gegen ihr W?")[0].join(), /Twilight Shroud/);
   assert.match(t("Sterbe immer Level 6")[0].join(), /Perfect Execution/);
   assert.match(t("wie nutze ich mein E?")[0].join(), /Ahri E/);
-  assert.match(t("zu viel heal, welches Item?")[0].join(), /Morellonomicon/);
+  assert.match(t("zu viel heal, welches Item?")[0].join(), items[3165] ? /Morellonomicon/ : /Anti-Heal/);
   assert.equal(answer("blabla", ctx(103, 84)).known, false);
   assert.ok(!t("Er engagt eine Wave").some(([h]) => /Gegen Akali/.test(h)), "Buchstaben in Wörtern sind keine Skills");
   const all = "q w e r ult heal tanky gank level 6 level 2 burst poke wave roam hook item mana ward late teamfight trade sterbe".split(" ");

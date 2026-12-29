@@ -1,17 +1,21 @@
 // Baut public/data und public/img neu: npm run data
 // Quellen: Data Dragon (Riot) für Champions, Items und Bilder; OP.GG für Winrates und Builds.
 import { extraTags } from "./kit-tags.mjs";
-import { mkdir, writeFile, access } from "node:fs/promises";
+import { mkdir, readFile, writeFile, access } from "node:fs/promises";
 import sharp from "sharp";
 import { opgg, guide, readStats, standardBuild, decode, POSITION } from "../src/opgg.js";
 import { patchOf } from "../src/riot.js";
 
 const root = new URL("../public/", import.meta.url).pathname;
 const dd = "https://ddragon.leagueoflegends.com";
-const get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(`${r.status} ${u}`); return r; };
+const get = async (u) => { for (let i = 0; ; i++) try { const r = await fetch(u); if (!r.ok) throw new Error(`${r.status} ${u}`); return r; } catch (e) { if (i > 1) throw e; await new Promise((r) => setTimeout(r, 1500)); } };
 const json = async (u) => (await get(u)).json();
 const pool = async (list, size, fn) => { const q = [...list]; await Promise.all(Array.from({ length: size }, async () => { while (q.length) await fn(q.shift()); })); };
 for (const d of ["data", "img/c", "img/s", "img/i"]) await mkdir(root + d, { recursive: true });
+
+// Der bisherige Stand springt ein, wenn eine einzelne Abfrage scheitert.
+const before = async (f) => JSON.parse(await readFile(`${root}data/${f}.json`).catch(() => "{}"));
+const [oldMeta, oldItems] = await Promise.all([before("meta"), before("items")]);
 
 // Schadensart kommt aus den gekauften Items. Diese Champions bauen vor allem Leben und Resistenzen, machen aber magischen Schaden:
 const MAGIC_TANK = "Alistar Amumu Blitzcrank Braum Chogath Galio Leona Malphite Maokai Nautilus Nunu Ornn Rammus Rell Sejuani Shen Singed TahmKench Taric Thresh Zac".split(" ");
@@ -46,20 +50,25 @@ for (const [lane, pos] of Object.entries(POSITION)) {
   console.log(lane, ok.length, "Champions");
   ok.forEach((r) => jobs.push({ lane, id: r.id, foe: ok.find((x) => x.id !== r.id).id }));
 }
-let done = 0, patch = "";
+let done = 0, failed = 0, patch = "";
 await pool(jobs, 6, async ({ lane, id, foe }) => {
+  const last = oldMeta.lanes?.[lane]?.[id];
   for (let turn = 0; turn < 3; turn++) try {
     const [d, build] = await Promise.all([guide(lane, champs[id].op, champs[foe].op), standardBuild(lane, champs[id].op)]);
     const s = readStats(d, lane);
     if (!s) return console.log("ohne Werte:", lane, champs[id].name);
     patch ||= s.patch;
     delete s.patch;
-    meta[lane][id] = { ...s, build };
+    meta[lane][id] = { ...s, build, duo: last?.duo }; // Duos frischt build-duo.mjs danach auf
     champs[id].lanes.push(lane);
     if (++done % 50 === 0) console.log(done, "/", jobs.length);
     return;
-  } catch (e) { if (turn === 2) console.log("übersprungen:", lane, champs[id].op, e.message); else await new Promise((r) => setTimeout(r, 1500)); }
+  } catch (e) { if (turn === 2) {
+    if (++failed > jobs.length * 0.1) throw new Error(`OP.GG antwortet nicht zuverlässig: schon ${failed} von ${jobs.length} Abfragen gescheitert. Nichts geändert.`);
+    if (last) { meta[lane][id] = last; champs[id].lanes.push(lane); } console.log(last ? "alter Stand bleibt:" : "übersprungen:", lane, champs[id].op, e.message); } else await new Promise((r) => setTimeout(r, 1500)); }
 });
+
+for (const c of Object.values(champs)) c.lanes = Object.keys(POSITION).filter((l) => c.lanes.includes(l)); // feste Reihenfolge
 
 const kinds = {};
 for (const l of Object.values(meta)) for (const [id, c] of Object.entries(l)) for (const i of [...c.build.core, ...c.build.more]) {
@@ -91,12 +100,12 @@ await writeFile(root + "data/kits.json", "{\n" + kits.join(",\n") + "\n}\n");
 await writeFile(root + "data/items.json", "{\n" + Object.entries(items).map(([k, v]) => `"${k}":${JSON.stringify(v)}`).join(",\n") + "\n}\n");
 await writeFile(root + "data/meta.json", JSON.stringify({ patch: patchOf(patch), date: today, lanes: meta }).replace(/("\d+":\{"wr")/g, "\n$1") + "\n");
 
-const save = async (url, file, make) => { try { await access(file); } catch { await make(sharp(Buffer.from(await (await get(url)).arrayBuffer()))).toFile(file); } };
+const save = async (url, file, make, again) => { try { if (again) throw 0; await access(file); } catch { await make(sharp(Buffer.from(await (await get(url)).arrayBuffer()))).toFile(file); } };
 await pool(Object.values(raw), 8, async (c) => {
   await save(`${dd}/cdn/${version}/img/champion/${c.id}.png`, `${root}img/c/${c.key}.webp`, (s) => s.resize(112).webp({ quality: 78 }));
   await save(`${dd}/cdn/img/champion/centered/${c.id}_0.jpg`, `${root}img/s/${c.key}.webp`, (s) => s.resize(960).webp({ quality: 68 }))
     .catch(() => save(`${dd}/cdn/img/champion/splash/${c.id}_0.jpg`, `${root}img/s/${c.key}.webp`, (s) => s.resize(960).webp({ quality: 68 })))
     .catch((e) => console.log("kein Bild:", c.id, e.message));
 });
-await pool([...need].filter((id) => items[id]), 8, (id) => save(`${dd}/cdn/${version}/img/item/${id}.png`, `${root}img/i/${id}.webp`, (s) => s.webp({ quality: 80 })).catch((e) => console.log("kein Item-Bild:", id, e.message)));
+await pool([...need].filter((id) => items[id]), 8, (id) => save(`${dd}/cdn/${version}/img/item/${id}.png`, `${root}img/i/${id}.webp`, (s) => s.webp({ quality: 80 }), oldItems[id] && oldItems[id].name !== items[id].name).catch((e) => console.log("kein Item-Bild:", id, e.message)));
 console.log("fertig:", done, "Champion-Lanes, Patch", patchOf(patch));

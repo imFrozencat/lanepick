@@ -87,7 +87,7 @@
 "102":{"name":"Shyvana","op":"SHYVANA","dd":"Shyvana","tags":["Fighter","Tank"],"lanes":["JUNGLE"],"range":150,"dmg":"AD","front":1,"pal":["#f7aba1","#4a2a26","#2e345b"]},
 "103":{"name":"Ahri","op":"AHRI","dd":"Ahri","tags":["Mage","Assassin"],"lanes":["MIDDLE"],"rng":1,"range":550,"dmg":"AP","pal":["#a9c6ff","#1a348c","#821830"]},
 "104":{"name":"Graves","op":"GRAVES","dd":"Graves","tags":["Marksman"],"lanes":["JUNGLE"],"rng":1,"range":425,"dmg":"AD","pal":["#f7c0a1","#4b3325","#5c2e3f"]},
-"105":{"name":"Fizz","op":"FIZZ","dd":"Fizz","tags":["Assassin","Fighter"],"lanes":["MIDDLE","JUNGLE"],"range":175,"dmg":"AP","pal":["#a1d8f7","#213e4f","#282b61"]},
+"105":{"name":"Fizz","op":"FIZZ","dd":"Fizz","tags":["Assassin","Fighter"],"lanes":["JUNGLE","MIDDLE"],"range":175,"dmg":"AP","pal":["#a1d8f7","#213e4f","#282b61"]},
 "106":{"name":"Volibear","op":"VOLIBEAR","dd":"Volibear","tags":["Fighter","Tank"],"lanes":["TOP","JUNGLE"],"range":150,"dmg":"AD","heal":1,"front":1,"pal":["#a1c2f7","#1a3157","#2e206a"]},
 "107":{"name":"Rengar","op":"RENGAR","dd":"Rengar","tags":["Assassin","Fighter"],"lanes":["JUNGLE"],"range":125,"dmg":"AD","pal":["#a1f7ec","#274a45","#2f5a34"]},
 "110":{"name":"Varus","op":"VARUS","dd":"Varus","tags":["Marksman","Mage"],"lanes":["TOP","BOTTOM"],"rng":1,"range":575,"dmg":"AP","pal":["#a1c2f7","#1c3254","#3c2267"]},

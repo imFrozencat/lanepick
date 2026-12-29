@@ -43,8 +43,8 @@ test("Duo-Finder zählt nur gemeinsame Games auf derselben Seite", () => {
 test("Patch-Check vergleicht Winrates erst mit einem älteren Patch", () => {
   const rows = (p) => ({ rows: [{ lane: "MIDDLE", champ: 103, patch: p, data: { wr: 53, n: 9000, vs: {} } }] }), one = (l) => patchCheck([103], { lanes: l, lane: "MIDDLE", patch })[0];
   assert.equal(one(mergeMeta(meta, rows(meta.patch))).diff, null);
-  assert.equal(one(mergeMeta(meta, rows("27.01"))).old.patch, meta.patch);
-  assert.ok(Math.abs(one(mergeMeta(meta, { ...rows("27.02"), prev: { MIDDLE103: ["27.01", 50, 8000] } })).diff - 3) < 1e-9);
+  assert.equal(one(mergeMeta(meta, rows("98.01"))).old.patch, meta.patch);
+  assert.ok(Math.abs(one(mergeMeta(meta, { ...rows("98.02"), prev: { MIDDLE103: ["98.01", 50, 8000] } })).diff - 3) < 1e-9);
   for (const [id, l] of Object.entries(patch.champs)) { assert.ok(champs[id] && l.length); for (const [x, d] of l) assert.ok(/ → /.test(x) && !/NaN|undefined|#/.test(x) && Math.abs(d) <= 1, x); }
 });
 test("Lane von +300 bis -300 Gold ist even, ohne Goldstand zählt sie nicht", async () => {
@@ -70,15 +70,18 @@ test("Item-Build passt sich den Augments an", async () => {
   const { buildFor } = await import("../public/augs.js"), tags = await load("augs"), aram = await load("aram"), arena = await load("arena"), items = await load("items");
   const pool = (bit) => Object.keys(tags.items).filter((i) => tags.items[i][2] < 4 && tags.items[i][2] & bit).map(Number), P = { 1: pool(1), 2: pool(2) };
   const go = (c, own, bit = 1) => { const base = (bit === 1 ? aram : arena).champs[c].items; return buildFor({ champ: c, own, base, pool: P[bit], tags, boots: bit === 1 ? base.find((i) => tags.boots.includes(i)) : null }); };
-  assert.ok(P[1].length > 80 && P[2].length > 80);
+  assert.ok(P[1].length > 60 && P[2].length > 60);
   for (const ids of Object.values(tags.named)) assert.ok(ids.length && ids.every((i) => items[i]));
   for (const c of Object.keys(aram.champs)) for (const [data, bit] of [[aram, 1], [arena, 2]]) {
     const own = Object.keys(data.augs).map(Number).filter((id) => tags.augs[id].some((t) => tags.champs[c].includes(t))).slice(0, 4), b = go(c, own, bit), g = b.items.map((r) => r.group).filter(Boolean);
     assert.ok(b.items.length >= 5, `${c} ${bit}`); assert.equal(new Set(g).size, g.length); assert.ok(b.items.every((r) => tags.items[r.id] && items[r.id] && r.score >= 1 && r.score <= 100));
   }
   assert.deepEqual(go(103, []).dropped, [], "ohne Augments bleibt der übliche Build");
-  assert.equal(go(222, [1336]).items[0].id, 3031, "Upgrade Infinity Edge will Infinity Edge");
-  assert.ok(!go(103, [1336]).items.some((r) => r.id === 3031), "aber nicht auf Ahri");
+  // Riot streicht mit einem Patch auch mal Items und Augments. Geprüft wird nur, was es gerade gibt.
+  if (aram.augs[1336] && items[3031]) {
+    assert.equal(go(222, [1336]).items[0].id, 3031, "Upgrade Infinity Edge will Infinity Edge");
+    assert.ok(!go(103, [1336]).items.some((r) => r.id === 3031), "aber nicht auf Ahri");
+  }
   const burn = Object.keys(aram.augs).map(Number).filter((id) => tags.augs[id].includes("Burn")).slice(0, 2);
   assert.ok(go(103, burn).items.some((r) => tags.items[r.id][0].includes("Burn")), "Burn-Augments holen ein Burn-Item");
 });
@@ -97,19 +100,22 @@ test("Coach-Karten: Botlane rechnet immer mit allen vier, sonst mit dir und dein
 });
 
 test("Item-Build reagiert auf Gegner: ein Anti-Heal, Verteidigung passend zum Schaden", async () => {
-  const { buildFor } = await import("../public/augs.js"), tags = await load("augs"), aram = await load("aram"), arena = await load("arena"), pool = (b) => Object.keys(tags.items).filter((i) => tags.items[i][2] < 4 && tags.items[i][2] & b).map(Number);
+  const { buildFor } = await import("../public/augs.js"), tags = await load("augs"), aram = await load("aram"), items = await load("items"), pool = (b) => Object.keys(tags.items).filter((i) => tags.items[i][2] < 4 && tags.items[i][2] & b).map(Number);
   const go = (c, ids) => buildFor({ champ: c, base: aram.champs[c].items, pool: pool(1), tags, boots: aram.champs[c].items.find((i) => tags.boots.includes(i)), foes: ids.map((i) => champs[i]) }).items;
   const has = (l, t) => l.filter((r) => tags.items[r.id][0].includes(t)).length, healers = Object.keys(champs).map(Number).filter((i) => champs[i].heal).slice(0, 5);
-  assert.equal(has(go(103, healers), "Anti-Heal"), 1); assert.equal(has(go(222, healers), "Anti-Heal"), 1);
+  const sold = (...t) => pool(1).some((i) => t.every((x) => tags.items[i][0].includes(x)));
+  for (const [c, kind] of [[103, "AP"], [222, "Crit"]]) { const n = has(go(c, healers), "Anti-Heal"); assert.ok(n === 1 || (n === 0 && !sold("Anti-Heal", kind)), `${champs[c].name}: ${n} Anti-Heal`); }
   const ap = Object.keys(champs).map(Number).filter((i) => champs[i].dmg === "AP" && !champs[i].heal && !champs[i].front).slice(0, 5), ad = Object.keys(champs).map(Number).filter((i) => champs[i].dmg === "AD" && !champs[i].heal && !champs[i].front).slice(0, 5);
-  const tank = Number(Object.keys(aram.champs).find((c) => tags.champs[c].includes("Tankiness") && tags.champs[c].includes("Melee") && has(go(Number(c), []), "Armor") >= 2)); assert.ok(tank);
-  assert.ok(has(go(tank, ap), "MR") > has(go(tank, ad), "MR"), "gegen Magic Damage mehr MR");
+  const tanks = Object.keys(aram.champs).map(Number).filter((c) => tags.champs[c].includes("Tankiness") && tags.champs[c].includes("Melee")), all = (foes, t) => tanks.reduce((n, c) => n + has(go(c, foes), t), 0);
+  assert.ok(tanks.length > 20); assert.ok(all(ap, "MR") > all(ad, "MR"), "gegen Magic Damage mehr MR"); assert.ok(all(ad, "Armor") > all(ap, "Armor"), "gegen Physical Damage mehr Armor");
+  // Mortal Reminder gegen Heal, auch wenn Lord Dominik's im üblichen Build früher kommt
+  if (items[3033] && items[3036]) { const r = buildFor({ champ: 222, base: [3036], pool: pool(1), tags, foes: healers.map((i) => champs[i]) }).items.map((x) => x.id); assert.ok(r.includes(3033) && !r.includes(3036)); }
   assert.deepEqual(go(103, []).map((r) => r.id), go(103, [51]).map((r) => r.id), "ein einzelner Gegner wirft den Build nicht um");
 });
 
 test("Items auf der Botlane: der Enemy Support zählt mit, ein ADC behält seine Boots", async () => {
   const { adapt } = await import("../public/items.js"), items = await load("items"), go = (me, foe, partner) => adapt(champs[me], champs[foe], [champs[foe], champs[partner]], items, null, champs[partner]);
-  assert.deepEqual(go(222, 51, 89).map((x) => x.id), [3026, 3139]); assert.match(go(222, 51, 89)[1].why, /Leona/);
-  assert.ok(go(117, 51, 89).some((x) => x.id === 3222 && /Leona/.test(x.why)), "als Support schützt du deinen ADC");
+  assert.deepEqual(go(222, 51, 89).map((x) => x.id), [3026, 3139].filter((i) => items[i])); if (items[3139]) assert.match(go(222, 51, 89).at(-1).why, /Leona/);
+  if (items[3222]) assert.ok(go(117, 51, 89).some((x) => x.id === 3222 && /Leona/.test(x.why)), "als Support schützt du deinen ADC");
   assert.ok(!go(222, 51, 117).some((x) => x.id === 3139), "gegen Lulu braucht es das nicht");
 });

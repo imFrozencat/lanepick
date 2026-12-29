@@ -5,7 +5,7 @@ import { readFile, writeFile, mkdir, access } from "node:fs/promises";
 import sharp from "sharp";
 const root = new URL("../public/", import.meta.url).pathname, load = async (f) => JSON.parse(await readFile(`${root}data/${f}.json`));
 const cd = "https://raw.communitydragon.org/latest/", dd = "https://ddragon.leagueoflegends.com/cdn/";
-const get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(`${r.status} ${u}`); return r; }, json = async (u) => (await get(u)).json();
+const get = async (u) => { for (let i = 0; ; i++) try { const r = await fetch(u); if (!r.ok) throw new Error(`${r.status} ${u}`); return r; } catch (e) { if (i > 1) throw e; await new Promise((r) => setTimeout(r, 1500)); } }, json = async (u) => (await get(u)).json();
 const [version] = await json("https://ddragon.leagueoflegends.com/api/versions.json");
 const [en, de, all, runes, spells, rawItems, champs, items, kits, meta, aram] = await Promise.all([json(cd + "cdragon/arena/en_us.json"), json(cd + "cdragon/arena/de_de.json"),
   json(cd + "plugins/rcp-be-lol-game-data/global/default/v1/cherry-augments.json"), json(`${dd}${version}/data/en_US/runesReforged.json`), json(`${dd}${version}/data/en_US/summoner.json`),
@@ -84,7 +84,7 @@ const itemInfo = Object.fromEntries(pool.map(([id, i]) => { const [th, g = ""] =
 // Augments, die ein bestimmtes Item verstärken. Meist steht der Name im Augment, der Rest gilt für eine ganze Item-Gruppe.
 const plainName = (s) => s.toLowerCase().replace(/[^a-z ]/g, ""), named = {}, group = (g) => Object.keys(itemInfo).filter((id) => itemInfo[id][1] === g && itemInfo[id][2] < 4).map(Number);
 for (const [id, a] of Object.entries(aram.augs)) if (a[0].startsWith("Upgrade ")) { const k = plainName(a[0].slice(8)), hit = Object.keys(itemInfo).filter((i) => itemInfo[i][2] < 4 && plainName(items[i].name).includes(k)).map(Number); if (hit.length) named[id] = hit; }
-Object.assign(named, { 1996: group("Sheen"), 1319: group("Immolate"), 2141: group("Hydra") });
+for (const [id, g] of [[1996, "Sheen"], [1319, "Immolate"], [2141, "Hydra"]]) if (aram.augs[id] && group(g).length) named[id] = group(g);
 for (const [id, a] of Object.entries(aram.augs)) if (a[0].startsWith("Upgrade ") && !named[id]?.length) console.log("ohne Item:", id, a[0]);
 await writeFile(root + "data/augs.json", JSON.stringify({ augs: tagged, champs: fits, items: itemInfo, named, boots: Object.keys(items).filter((i) => rawItems.data[i]?.tags?.includes("Boots")).map(Number) }) + "\n");
 

@@ -22,7 +22,9 @@ Einmalig nötig ist nur ein kostenloser Cloudflare-Account.
 
 Geschätzte Winrate = Winrate im Matchup + deine Form mit dem Champion + deine Bilanz in genau diesem Matchup − Abzug für wenig Übung ± Team-Fit. Kleine Stichproben werden geglättet, damit drei Siege aus drei Spielen nicht alles andere schlagen. Der Code dazu steht in `public/score.js`.
 
-Winrates und Builds kommen über die offizielle Schnittstelle von [OP.GG](https://github.com/opgginc/opgg-mcp). Der Server frischt alle fünf Minuten eine Champion-Lane auf, ein ganzer Durchgang dauert knapp einen Tag. Neue Champions und Bilder holt `npm run data`.
+Winrates und Builds kommen über die offizielle Schnittstelle von [OP.GG](https://github.com/opgginc/opgg-mcp). Der Server frischt alle fünf Minuten eine Champion-Lane auf, ein ganzer Durchgang dauert knapp einen Tag. Neue Champions, Items, Augments, Bilder und Patch-Änderungen holt `npm run data`.
+
+Das läuft jeden Donnerstag früh von selbst (`.github/workflows/daten.yml`). Vor dem Speichern vergleicht `scripts/check-data.mjs` die neuen Daten mit den alten, danach laufen alle Tests. Schlägt etwas fehl, bleibt der alte Stand online und der Lauf ist unter „Actions“ rot. Von Hand starten: Actions, „Daten aktualisieren“, „Run workflow“. Heal, Tankiness und Support-Art neuer Champions sind von Hand gepflegt, der Bericht des Laufs erinnert daran.
 
 ## Spielplan
 
