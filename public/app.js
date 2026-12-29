@@ -115,7 +115,7 @@ function drawDraft() {
   const inTeam = team(S.allies, mate(), foe2(), S.foes).length, count = { bans: S.bans.length, team: inTeam };
   $("dtabs").innerHTML = [["picks", "Picks"], ["bans", "Bans"], ["team", "Team"], ["build", "Build"]].map(([k, n]) => `<button data-dtab="${k}" aria-pressed="${S.dtab === k}">${n}${count[k] ? ` <small>${count[k]}</small>` : ""}</button>`).join("");
   document.querySelectorAll("[data-panel]").forEach((e) => (e.hidden = e.dataset.panel !== S.dtab));
-  $("chosen").innerHTML = sel ? `${icon(sel.champ)}<span><small>${S.pick ? "Dein Pick" : "Bester Pick"}</small><b>${esc(name(sel.champ))}</b></span><strong class="num ${sel.wr < 50 ? "low" : ""}">${pct(sel.wr)}</strong>${S.dtab === "build" ? "" : `<button data-dtab="build">Build ansehen</button>`}` : "";
+  $("mine").innerHTML = sel ? `${art(sel.champ)}<div><small>${sel.champ === S.pick ? "Dein Pick" : "Bester Pick für dich"}</small><h2>${esc(name(sel.champ))}</h2><small><span class="big num">${pct(sel.wr)}</span> geschätzt</small><button data-pick="me">Pick wechseln</button></div>` : `<div><h2>Noch kein Pick</h2><button class="main" data-pick="me">Champion wählen</button></div>`;
   const near = [...new Set([...(S.picksSeen[S.lane] || []), ...list.slice(0, 8).map((x) => x.champ)])].filter((id) => list.some((x) => x.champ === id)).slice(0, 10), order = list.filter((x) => near.includes(x.champ));
   $("flip").innerHTML = order.map((x) => `<button data-choose="${x.champ}" aria-pressed="${x === sel}">${icon(x.champ)}<span>${esc(name(x.champ))}<small class="num">${pct(x.wr)}</small></span></button>`).join("");
   drawDetail(sel);
@@ -171,8 +171,8 @@ function drawSlots() {
   const other = PARTNER[S.lane], one = (key, label) => `<div class="partner"><span>${label}</span><button class="${S[key] ? "" : "add"}" data-pick="${key}">${S[key] ? `${icon(S[key])}${esc(name(S[key]))}` : "Wählen"}</button>${S[key] ? `<button data-clear="${key}" aria-label="${label} entfernen">Entfernen</button>` : ""}</div>`;
   const what = other === "UTILITY" ? "Support" : "ADC";
   const past = (S.foesSeen[S.lane] || []).filter((id) => id !== S.enemy);
-  $("slots").innerHTML = (past.length ? `<div><span>Zuletzt angesehene Gegner</span>${past.map((id) => `<button class="slot" data-foe="${id}" aria-label="Gegen ${esc(name(id))}" title="Gegen ${esc(name(id))}">${icon(id)}</button>`).join("")}</div>` : "") + (other ? one("mate", `Dein ${what}`) + one("foe2", `Enemy ${what}`) : "")
-    + (S.enemy || mate() || foe2() || S.allies.length || S.foes.length || S.bans.length ? `<button data-act="reset">Neuer Draft</button>` : "");
+  $("foeslots").innerHTML = (other ? one("foe2", `Enemy ${what}`) : "") + (past.length ? `<div><span>Zuletzt angesehene Gegner</span>${past.map((id) => `<button class="slot" data-foe="${id}" aria-label="Gegen ${esc(name(id))}" title="Gegen ${esc(name(id))}">${icon(id)}</button>`).join("")}</div>` : "");
+  $("slots").innerHTML = (other ? one("mate", `Dein ${what}`) : "") + (S.enemy || mate() || foe2() || S.allies.length || S.foes.length || S.bans.length ? `<button data-act="reset">Neuer Draft</button>` : "");
   $("banslots").innerHTML = row("Schon gebannt", "bans", 10, "ban");
   $("teamslots").innerHTML = row(other ? "Rest deines Teams" : "Dein Team", "allies", other ? 3 : 4) + row(other ? "Rest vom Enemy Team" : "Enemy Team", "foes", other ? 3 : 4);
 }
@@ -618,13 +618,16 @@ function drawTraining() {
   const q = S.quiz, done = q.answer != null, ok = q.answer === q.right, get = (k) => q.options.find((o) => o.key === k);
   top(q.title, `Training auf ${laneName[S.lane]}`);
   const face = (o) => (o.champ ? art(o.champ) : o.item ? icon(o.item, "i") : ""), label = (o) => esc(o.champ ? name(o.champ) : o.item ? items[o.item].name : o.label);
-  $("v-training").innerHTML = `<aside>${q.enemy ? `<div class="foe">${art(q.enemy)}<div><small>Dein Gegner</small><h2>${esc(name(q.enemy))}</h2></div></div>` : ""}
+  // Du links, der Gegner rechts. Bei Pick-Fragen steht links, was du gewählt hast.
+  const mine = q.me || (done && q.kind === "pick" ? q.answer : null);
+  $("v-training").classList.toggle("duel", Boolean(q.enemy));
+  $("v-training").innerHTML = `<aside>${mine ? `<div class="foe">${art(mine)}<div><small>${q.me ? "Du spielst" : "Dein Pick"}</small><h2>${esc(name(mine))}</h2></div></div>` : ""}
       <div class="count"><div><b class="num">${S.streak}</b><span class="soft">in Folge</span></div><div><b class="num">${S.best}</b><span class="soft">Rekord</span></div></div></aside>
     <div class="main-col"><div class="tabs" role="group" aria-label="Art der Fragen">${KINDS.map(([k, n]) => `<button data-kind="${k}" aria-pressed="${S.quizKind === k}">${n}</button>`).join("")}</div>
       <p class="ask">${esc(q.text)}</p>
       <div class="answers ${q.options[0].champ ? "" : q.options[0].item ? "withitem" : "words"}">${q.options.map((o) => `<button data-answer="${esc(o.key)}" ${done ? "disabled" : ""} class="pick ${done && o.key === q.right ? "right" : done && o.key === q.answer ? "wrong" : ""}">${face(o)}<span><b>${label(o)}</b>${done && o.value ? `<strong class="num">${pct(o.value)}</strong>` : ""}</span></button>`).join("")}</div>
       <div role="status">${done ? `<div class="verdict"><span class="${ok ? "up" : "down"}">${ok ? "Richtig." : `Leider falsch. Richtig ist: ${label(get(q.right))}.`}</span><button class="main" data-act="next">Nächste Frage</button></div>
-        <section class="box"><h3>Warum?</h3><ul class="why">${[get(q.right), ...q.options.filter((o) => o.key !== q.right).sort((a, b) => (b.key === q.answer) - (a.key === q.answer))].map((o) => `<li class="${o.key === q.right ? "yes" : "no"}"><b>${label(o)}${o.key === q.answer && !ok ? " (deine Antwort)" : ""}</b><span>${esc(o.why)}</span></li>`).join("")}</ul><p class="soft">${esc(q.source)}</p></section>` : ""}</div></div>`;
+        <section class="box"><h3>Warum?</h3><ul class="why">${[get(q.right), ...q.options.filter((o) => o.key !== q.right).sort((a, b) => (b.key === q.answer) - (a.key === q.answer))].map((o) => `<li class="${o.key === q.right ? "yes" : "no"}"><b>${label(o)}${o.key === q.answer && !ok ? " (deine Antwort)" : ""}</b><span>${esc(o.why)}</span></li>`).join("")}</ul><p class="soft">${esc(q.source)}</p></section>` : ""}</div></div>${q.enemy ? `<aside><div class="foe">${art(q.enemy)}<div><small>Dein Gegner</small><h2>${esc(name(q.enemy))}</h2></div></div></aside>` : ""}`;
 }
 
 // ---------- ARAM und Arena ----------

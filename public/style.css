@@ -181,7 +181,6 @@ footer{padding:16px clamp(20px,2vw,36px) 20px;border-top:1px solid var(--line);c
 #noteform{display:grid;gap:10px}#noteform label{font-weight:600}#noteform button{justify-self:start}
 .notes{display:grid;gap:14px;margin:18px 0}.notes>li{background:var(--field);border-radius:16px;padding:14px 18px}.notes>li>div{display:flex;gap:14px;justify-content:space-between;align-items:start}.notes h4{margin:10px 0 0;color:var(--acc)}.notes p{margin:2px 0;max-width:85ch}.quote{font-size:17px;font-weight:600;overflow-wrap:anywhere;white-space:pre-line}
 .drafthead{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;margin-bottom:18px}.tabs small{color:inherit;opacity:.8;margin-inline-start:4px}
-#chosen{display:flex;align-items:center;gap:12px}#chosen img{width:44px;height:44px;border-radius:12px}#chosen small{display:block}#chosen strong{font-size:20px;color:var(--acc)}#chosen .low{color:var(--ink)}
 #flip{display:flex;flex-wrap:wrap;gap:8px}#flip button{display:flex;align-items:center;gap:10px;padding:6px 14px 6px 6px;text-align:start}#flip img{width:40px;height:40px;border-radius:10px}#flip small{display:block}#flip [aria-pressed=true]{box-shadow:0 0 0 2px var(--acc)}
 .box.slots{display:flex;flex-wrap:wrap;gap:18px 48px}#bans{margin-top:18px}.banlist{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px;margin:12px 0}.banlist li{display:flex;align-items:center;gap:12px;background:var(--field);border-radius:14px;padding:10px 12px}.banlist div{flex:1}.banlist small{display:block}.banlist img{width:48px;height:48px;border-radius:12px;flex:none}
 .coach{align-items:start;margin-bottom:22px}.review .why{gap:8px}.review .yes li::before{content:"+";color:var(--up)}.review .grid2{gap:18px}.review h4{margin-top:6px}
@@ -273,12 +272,16 @@ dialog::backdrop{background:rgba(8,6,16,.6)}
 #grid img{width:56px;height:56px;border-radius:14px}
 *{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.35) transparent}
 
+/* Du links, Gegner rechts, auch auf schmalen Fenstern */
+.duel .answers.withitem{grid-template-columns:repeat(2,minmax(0,1fr))}
+.duel{grid-template-columns:clamp(230px,17vw,320px) minmax(0,1fr) clamp(230px,17vw,320px)}
+@media(max-width:1250px){.duel{grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;flex:none}.duel>.main-col{grid-column:1/-1;order:2}.duel .foe>img,.duel .foe>svg{height:150px}}
 @media(max-width:1000px){.intro,.jungle{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:860px){
   .app{grid-template-columns:minmax(0,1fr);gap:12px;padding:8px 12px 20px}
   .rail{position:static;flex-direction:row;gap:2px;padding:5px;border-radius:27px}
   .rail button{flex:1 1 auto;width:auto;height:44px;font-size:14px;border-radius:22px}.rail svg{display:none}.rail span{display:inline}
-  .panel{border-radius:26px;min-height:0}.split{grid-template-columns:minmax(0,1fr);flex:none}
+  .panel{border-radius:26px;min-height:0}.split:not(.duel){grid-template-columns:minmax(0,1fr)}.split{flex:none}
   nav{top:8px;width:100%;padding:5px;gap:0;overflow-x:auto;scrollbar-width:none}nav a{flex:1 0 auto;padding:0 12px;font-size:14px}
 }
 @media(max-width:620px){
@@ -287,18 +290,20 @@ dialog::backdrop{background:rgba(8,6,16,.6)}
   .slots>div{flex-wrap:nowrap;overflow-x:auto}.slots span{flex:0 0 96px;width:auto}.slot{flex:none}
   .foe:has(>img,>svg){display:grid;grid-template-columns:104px minmax(0,1fr)}.foe>img,.foe>svg{height:100%;min-height:120px}
   /* Empfehlungen direkt nach dem Gegner, der Rest darunter */
-  #v-draft aside,#v-aram aside,#v-arena aside{display:contents}#v-draft aside>*,#v-aram aside>*,#v-arena aside>*{order:3;margin:0 14px 16px}
-  #v-draft .foe,#v-aram .foe,#v-arena .foe{order:0;margin-top:14px}#v-draft .check,#v-aram .find,#v-arena .find{order:1;margin-bottom:0}#v-draft .main-col,#v-aram .main-col,#v-arena .main-col{order:2}
+  #v-draft>aside,#v-aram aside,#v-arena aside{display:contents}#v-aram aside>*,#v-arena aside>*{order:3;margin:0 14px 16px}
+  #v-draft{grid-auto-flow:dense;column-gap:10px;padding:0 14px}#v-draft>aside>*{order:3;margin:0 0 16px;align-self:start}#v-draft>aside:first-child>*{grid-column:1}#v-draft>aside:last-child>*{grid-column:2}#v-draft>.main-col{padding-inline:0}#v-draft #slots:empty,#v-draft #foeslots:empty{display:none}
+  .duel .foe:has(>img,>svg){display:block}.duel .foe>img,.duel .foe>svg{height:104px;min-height:0}.duel .foe>div{padding:10px}.duel .foe h2{font-size:20px}.duel .foe button{padding-inline:8px;font-size:14px}.duel>aside{padding-inline:10px}#v-draft .slots>div{flex-wrap:wrap;overflow:visible}#v-draft .slots span{width:100%;flex:none}
+  #v-draft>aside>.foe,#v-aram .foe,#v-arena .foe{order:0;margin-top:14px}#v-draft .check{order:1;margin:0;grid-column:1/-1!important}#v-aram .find,#v-arena .find{order:1;margin-bottom:0}#v-draft .main-col,#v-aram .main-col,#v-arena .main-col{order:2}
   #v-draft .cards{grid-template-columns:minmax(0,1fr);gap:9px}
   #v-draft .cards .pick{display:grid;grid-template-columns:92px minmax(0,1fr);column-gap:8px;align-items:center}
   #v-draft .cards .pick>img,#v-draft .cards .pick>svg{height:62px;grid-row:1/3}#v-draft .cards .chip{grid-column:2}#v-draft .pick>span{padding-top:4px;align-self:end}#v-draft .pick small{align-self:start}
-  .answers{grid-template-columns:1fr 1fr;gap:10px}.answers.words,.answers.withitem{grid-template-columns:minmax(0,1fr)}.answers .pick>img,.answers .pick>svg{height:96px}.answers .pick>span{flex-direction:column;gap:0}
+  .answers{grid-template-columns:1fr 1fr;gap:10px}.answers.words,.duel .answers.withitem{grid-template-columns:minmax(0,1fr)}.answers .pick>img,.answers .pick>svg{height:96px}.answers .pick>span{flex-direction:column;gap:0}
   .bars li{grid-template-columns:36px minmax(0,6rem) minmax(0,1fr) auto;gap:8px}.bars img{width:36px;height:36px}
   #detail{padding:16px}
   .versus{grid-template-columns:1fr 1fr;gap:10px}.mid{grid-column:1/-1;order:3;display:flex;justify-content:center;align-items:baseline;gap:12px}.vside{min-height:170px}.vside>div{padding:44px 10px 10px;grid-template-columns:minmax(0,1fr);gap:4px}.vside b{font-size:20px}
   .box,.phases>li{padding:16px}.intro,.phases,.tabbody,.grid2,.grid3,.stack,.jungle{gap:14px}
   .meters li{grid-template-columns:minmax(0,6.8rem) minmax(0,1fr) minmax(0,4.6rem);gap:10px;font-size:15px}
-  .tabs{display:grid;grid-template-columns:1fr 1fr}.drafthead>*{width:100%}#dtabs{grid-template-columns:repeat(4,1fr);gap:6px}#dtabs button{font-size:14px}#chosen button{display:none}#chosen strong{margin-inline-start:auto;white-space:nowrap}#flip{flex-wrap:nowrap;overflow-x:auto;padding:3px}#flip button{flex:none}.tabs button{padding-inline:6px}
+  .tabs{display:grid;grid-template-columns:1fr 1fr}.drafthead>*{width:100%}#dtabs{grid-template-columns:repeat(4,1fr);gap:6px}#dtabs button{font-size:14px}#flip{flex-wrap:nowrap;overflow-x:auto;padding:3px}#flip button{flex:none}.tabs button{padding-inline:6px}
   .tiles{grid-template-columns:1fr 1fr}.danger{gap:2px}.order small{font-size:11px}
   #v-anmeldung{padding:34vh 16px 16px;align-items:flex-end}.formbox{padding:22px;gap:14px;max-width:none}
   .login #bg>div{inset:0 0 auto;height:57vh}.login #bg{background:#3a2410}.login #bg::after{background:linear-gradient(transparent 40vh,#3a2410 57vh)}

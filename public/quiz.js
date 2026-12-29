@@ -44,7 +44,7 @@ const MAKE = {
       const wrong = new Map(Object.entries(RULES).filter(([n]) => n !== need).flatMap(([n, r]) => (r[k] || []).map(([id, t]) => [id, [t, ASK[n][0]]])).filter(([id]) => items[id] && !helps.has(id)));
       if (!good.length || wrong.size < 2) continue;
       const [id, text] = pick(good);
-      return { kind: "item", title: "Welches Item hilft hier?", text: `Du spielst ${champs[me].name}, ${champs[enemy].name} bringt ${label} mit.`, enemy, right: id, source: "Item-Wirkung im aktuellen Patch, vereinfacht zusammengefasst.",
+      return { kind: "item", title: "Welches Item hilft hier?", text: `Du spielst ${champs[me].name}, ${champs[enemy].name} bringt ${label} mit.`, me, enemy, right: id, source: "Item-Wirkung im aktuellen Patch, vereinfacht zusammengefasst.",
         options: shuffle([[id, `${items[id].name} passt: ${text}. Genau das brauchst du gegen ${label}.`], ...shuffle([...wrong]).slice(0, 3).map(([w, [t, n]]) => [w, `${items[w].name}: ${t}. Das hilft eher gegen ${n}, nicht gegen ${label}.`])]).map(([key, why]) => ({ key, item: key, why })) };
     }
     return null;
