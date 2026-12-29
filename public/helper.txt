@@ -1,0 +1,103 @@
+@echo off
+title Lanepick Live
+set "LP=%~f0"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$t=[IO.File]::ReadAllText($env:LP); Invoke-Expression $t.Substring($t.LastIndexOf('#LP'+'#'))"
+pause
+exit /b
+#LP#
+# Lanepick Live: liest Champ Select und laufendes Game aus dem League Client auf diesem PC (nur lesen).
+# Gesendet werden nur Champion, Rolle, Bans und Modus an deine Lanepick-Seite. Keine Namen, keine Passwoerter.
+$site = '__SITE__'
+$code = '__CODE__'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+# Der League Client nutzt auf 127.0.0.1 ein eigenes Zertifikat. Nur diese Adresse wird davon ausgenommen.
+if (-not ('LanepickCert' -as [type])) {
+  Add-Type -IgnoreWarnings -TypeDefinition @'
+using System.Net; using System.Net.Security; using System.Security.Cryptography.X509Certificates;
+public static class LanepickCert {
+  static bool Check(object s, X509Certificate c, X509Chain h, SslPolicyErrors e) {
+    HttpWebRequest r = s as HttpWebRequest;
+    return e == SslPolicyErrors.None || (r != null && r.RequestUri.Host == "127.0.0.1");
+  }
+  public static void On() { ServicePointManager.ServerCertificateValidationCallback = Check; }
+}
+'@
+}
+[LanepickCert]::On()
+
+function Get-Local($url, $auth) {
+  $r = [Net.HttpWebRequest]::Create($url)
+  $r.Timeout = 4000; $r.Proxy = $null; $r.Accept = 'application/json'
+  if ($auth) { $r.Headers['Authorization'] = $auth }
+  $a = $r.GetResponse()
+  try { $s = New-Object IO.StreamReader($a.GetResponseStream(), [Text.Encoding]::UTF8); $s.ReadToEnd() | ConvertFrom-Json } finally { $a.Close() }
+}
+function Get-Client {
+  $file = $env:LANEPICK_LOCKFILE
+  if (-not $file) {
+    $p = Get-Process LeagueClientUx, LeagueClient -ErrorAction SilentlyContinue | Where-Object { $_.Path } | Select-Object -First 1
+    if (-not $p) { return $null }
+    $file = Join-Path (Split-Path $p.Path) 'lockfile'
+  }
+  if (-not (Test-Path $file)) { return $null }
+  $f = [IO.File]::Open($file, 'Open', 'Read', 'ReadWrite')
+  try { $x = (New-Object IO.StreamReader($f)).ReadToEnd().Trim().Split(':') } finally { $f.Close() }
+  if ($x.Count -lt 5) { return $null }
+  @{ url = "https://127.0.0.1:$($x[2])"; auth = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("riot:$($x[3])")) }
+}
+function Get-Champ($p) { if ([int]$p.championId -gt 0) { [int]$p.championId } else { [int]$p.championPickIntent } }
+function Get-State($c) {
+  $phase = [string](Get-Local "$($c.url)/lol-gameflow/v1/gameflow-phase" $c.auth)
+  if ($phase -ne 'ChampSelect' -and $phase -ne 'GameStart' -and $phase -ne 'InProgress' -and $phase -ne 'Reconnect') { return @{ phase = 'none' } }
+  $mode = ''; $map = 0
+  try { $g = Get-Local "$($c.url)/lol-gameflow/v1/session" $c.auth; $mode = [string]$g.gameData.queue.gameMode; $map = [int]$g.map.id } catch { }
+  if ($phase -eq 'ChampSelect') {
+    $s = Get-Local "$($c.url)/lol-champ-select/v1/session" $c.auth
+    $me = $s.myTeam | Where-Object { $_.cellId -eq $s.localPlayerCellId } | Select-Object -First 1
+    $bans = @(@($s.bans.myTeamBans) + @($s.bans.theirTeamBans) + @($s.actions | ForEach-Object { $_ } | Where-Object { $_.type -eq 'ban' -and $_.completed } | ForEach-Object { $_.championId }) | Where-Object { [int]$_ -gt 0 } | Select-Object -Unique)
+    return @{ phase = 'select'; mode = $mode; map = $map
+      me = @{ c = (Get-Champ $me); l = [string]$me.assignedPosition }
+      allies = @($s.myTeam | Where-Object { $_.cellId -ne $s.localPlayerCellId } | ForEach-Object { @{ c = (Get-Champ $_); l = [string]$_.assignedPosition } })
+      foes = @($s.theirTeam | ForEach-Object { @{ c = [int]$_.championId; l = [string]$_.assignedPosition } })
+      bans = $bans }
+  }
+  $live = 'https://127.0.0.1:2999'; if ($env:LANEPICK_GAME) { $live = $env:LANEPICK_GAME }
+  try {
+    $list = @(Get-Local "$live/liveclientdata/playerlist" $null | ForEach-Object { $_ })
+    $name = [string](Get-Local "$live/liveclientdata/activeplayername" $null)
+  } catch { return $null }
+  $me = $list | Where-Object { $_.riotId -eq $name -or $_.summonerName -eq $name } | Select-Object -First 1
+  if (-not $me) { return $null }
+  $row = { param($p) @{ n = ([string]$p.rawChampionName).Split('_')[-1]; l = [string]$p.position } }
+  return @{ phase = 'game'; mode = $mode; map = $map; me = (& $row $me); bans = @()
+    allies = @($list | Where-Object { $_.team -eq $me.team -and $_ -ne $me } | ForEach-Object { & $row $_ })
+    foes = @($list | Where-Object { $_.team -ne $me.team } | ForEach-Object { & $row $_ }) }
+}
+
+Write-Host 'Lanepick Live laeuft. Lass dieses Fenster offen, solange du spielst.' -ForegroundColor Green
+$last = ''; $sent = [DateTime]::MinValue; $shown = ''
+while ($true) {
+  $say = 'Warte auf den League Client.'; $state = $null
+  try {
+    $c = Get-Client
+    if ($c) {
+      $state = Get-State $c
+      if ($state) { $say = @{ none = 'Verbunden. Warte auf die Champ Select.'; select = 'Champ Select wird uebertragen.'; game = 'Laufendes Game wird uebertragen.' }[$state.phase] }
+    } elseif ($last) { $state = @{ phase = 'none' } }
+  } catch { }
+  if ($state) {
+    $body = $state | ConvertTo-Json -Depth 5 -Compress
+    if ($body -ne $last -or ([DateTime]::Now - $sent).TotalSeconds -gt 30) {
+      try {
+        $null = Invoke-RestMethod -Uri "$site/api/live/push" -Method Post -Headers @{ 'X-Live' = $code } -ContentType 'application/json' -Body $body -TimeoutSec 10
+        $last = $body; $sent = [DateTime]::Now
+      } catch {
+        if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 401) { Write-Host 'Dieser Helfer ist nicht mehr gueltig. Lade ihn auf der Seite unter Einstellungen neu herunter.' -ForegroundColor Yellow; break }
+        $say = 'Lanepick ist gerade nicht erreichbar, neuer Versuch folgt.'
+      }
+    }
+  }
+  if ($say -ne $shown) { Write-Host ((Get-Date -Format 'HH:mm') + '  ' + $say); $shown = $say }
+  if ($env:LANEPICK_ONCE -and $sent -ne [DateTime]::MinValue) { break }
+  Start-Sleep -Seconds 2
+}

@@ -1,8 +1,11 @@
-import { LANES, mergeMeta, rank, estimate, matchup, versus, summary, tally } from "./score.js";
+import { LANES, mergeMeta, rank, duo, teamNeeds, matchup, versus, summary, tally } from "./score.js";
 import { adapt, ownItems } from "./items.js";
-import { gameplan, focus } from "./plan.js";
+import { gameplan, focus, duoPlan } from "./plan.js";
 import { readTimeline, laneStats, laneResult, jungleHeat, ZONES } from "./laning.js";
 import { route, phaseAt, tracking } from "./jungle.js";
+import { answer, noteList } from "./notes.js";
+import { makeQuestion, KINDS } from "./quiz.js";
+import { fromLive, PARTNER } from "./live.js";
 import { RAMMUS, MIN_GAMES, LOOK, autoLook, resolve } from "./look.js";
 
 const $ = (id) => document.getElementById(id);
@@ -16,26 +19,33 @@ const laneName = Object.fromEntries(LANES);
 // Die Vorschau lädt Bilder aus wenigen Sammelbildern (scripts/build-preview.mjs), die App einzeln.
 const sheets = document.documentElement.hasAttribute("data-sheets");
 const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
-const place = (dir, id) => Object.keys(dir === "i" ? items : champs).indexOf(String(id));
-const icon = (id, dir = "c", alt = "") => sheets ? `<img src="${BLANK}" alt="${esc(alt)}" style="background:url(img/${dir}.webp) ${((place(dir, id) % 20) / 19) * 100}% ${(Math.floor(place(dir, id) / 20) / 19) * 100}%/2000% 2000%">` : `<img src="img/${dir}/${Number(id)}.webp" alt="${esc(alt)}" loading="lazy">`;
+const place = (dir, id) => (dir === "a" || dir === "r" ? icons.order[dir] : Object.keys(dir === "i" ? items : champs)).indexOf(String(id));
+const icon = (id, dir = "c", alt = "") => { const rows = dir === "a" ? 25 : 20;
+  return sheets ? `<img src="${BLANK}" alt="${esc(alt)}" style="background:url(img/${dir}.webp) ${((place(dir, id) % 20) / 19) * 100}% ${(Math.floor(place(dir, id) / 20) / (rows - 1)) * 100}%/2000% ${rows * 100}%">` : `<img src="img/${dir}/${Number(id)}.webp" alt="${esc(alt)}" loading="lazy">`; };
+// Runes und Summoner Spells mit Symbol; ids oder englische Namen.
+const runeList = (label, list) => (list?.length ? `<h4>${label}</h4><ul class="items">${list.map((x) => { const id = typeof x === "number" ? x : icons[x], n = typeof x === "number" ? SUMS[x] || x : x; return `<li>${id ? icon(id, "r") : ""}<span>${esc(n)}</span></li>`; }).join("")}</ul>` : "");
 
 // ---------- Zustand ----------
 const KEY = "lanepick";
 const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
-const S = { lane: "MIDDLE", enemy: 84, pool: {}, log: [], session: "", key: "", riotId: "", keyType: "temp", keyAt: 0, mine: null, platform: "euw1", me: null, best: 0, onlyMine: false, notes: {}, auto: null, tl: {}, ...saved, look: { ...LOOK, ...saved.look },
-  pick: null, allies: [], foes: [], bans: [], aram: null, aug: null, tab: "lane", jgl: null, start: "", minute: 3, tlJob: null, show: 6, games: [], group: null, sync: null, msg: "", quiz: null, streak: 0 };
+const S = { lane: "MIDDLE", enemy: 84, pool: {}, log: [], session: "", key: "", riotId: "", keyType: "temp", keyAt: 0, mine: null, platform: "euw1", me: null, best: 0, onlyMine: false, notes: {}, auto: null, tl: {}, liveOn: true, helper: false, ...saved, look: { ...LOOK, ...saved.look },
+  pick: null, allies: [], foes: [], bans: [], aram: null, aug: null, draftNote: "", mate: null, foe2: null, quizKind: "", live: null, liveKey: "", tryKey: "", tab: "lane", jgl: null, start: "", minute: 3, tlJob: null, show: 6, games: [], group: null, sync: null, msg: "", quiz: null, streak: 0 };
 const save = () => {
-  const { lane, enemy, pool, log, session, key, riotId, keyType, keyAt, mine, platform, me, best, onlyMine, notes, look, auto, tl } = S;
-  try { localStorage.setItem(KEY, JSON.stringify({ lane, enemy, pool, log, session, key, riotId, keyType, keyAt, mine, platform, me, best, onlyMine, notes, look, auto, tl })); } catch { /* privater Modus */ }
+  const { lane, enemy, pool, log, session, key, riotId, keyType, keyAt, mine, platform, me, best, onlyMine, notes, look, auto, tl, liveOn, helper } = S;
+  try { localStorage.setItem(KEY, JSON.stringify({ lane, enemy, pool, log, session, key, riotId, keyType, keyAt, mine, platform, me, best, onlyMine, notes, look, auto, tl, liveOn, helper })); } catch { /* privater Modus */ }
 };
-let champs = {}, items = {}, kits = {}, base = {}, lanes = {}, config = { live: false };
+let champs = {}, icons = {}, items = {}, kits = {}, base = {}, lanes = {}, config = { live: false };
 const name = (id) => champs[id]?.name || "Unbekannt";
 const games = () => (config.live ? S.games : S.log);
 const pool = () => S.pool[S.lane] || [];
 
 const get = async (path) => { const r = await fetch(path); if (!r.ok) throw new Error(path); return r.json(); };
-async function api(path, body, withKey = Boolean(body)) {
-  const r = await fetch("api" + path, { method: body ? "POST" : "GET", headers: { "X-Session": S.session, ...(withKey && { "X-Riot-Key": S.key }) }, body: body && JSON.stringify(body) }).catch(() => { throw new Error("Keine Verbindung. Prüf dein Internet und versuch es noch einmal."); });
+async function api(path, body, key = Boolean(body)) {
+  const opt = { method: body ? "POST" : "GET", headers: { "X-Session": S.session, ...(key && { "X-Riot-Key": key === true ? S.key : key }) }, body: body && JSON.stringify(body) };
+  let r = await fetch("api" + path, opt).catch(() => null);
+  // Kurze Aussetzer beim Lesen fallen niemandem auf, wenn die Seite es gleich noch einmal versucht.
+  if (!body && (!r || r.status === 500)) { await new Promise((ok) => setTimeout(ok, 900)); r = await fetch("api" + path, opt).catch(() => null); }
+  if (!r) throw new Error("Keine Verbindung. Prüf dein Internet und versuch es noch einmal.");
   const data = await r.json().catch(() => ({ message: "Der Server antwortet nicht richtig." }));
   if (!r.ok) throw Object.assign(new Error(data.message), data);
   return data;
@@ -77,11 +87,16 @@ function drawFrame() {
   $("lanes").innerHTML = LANES.map(([id, n]) => `<button data-lane="${id}" aria-label="${n}" title="${n}" aria-pressed="${id === S.lane}">${svg(LANE_ICON[id])}<span>${n}</span></button>`).join("");
   const mine = S.group?.find((p) => p.id === S.mine)?.name || (S.session && S.riotId.split("#")[0]) || "Aussehen";
   $("account").innerHTML = `${icon(resolve(S.look, S.auto).tone)}<span>${esc(mine)}</span>${svg("M4 7h9M19 7h1M4 17h1M11 17h9M19 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0M11 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0")}`;
+  const on = config.live && S.session && S.liveOn, l = S.live;
+  $("livepill").hidden = !on || (!l && S.helper === false && view() !== "draft");
+  $("livepill").className = l ? "on" : "";
+  $("livepill").textContent = l?.phase === "select" ? "Live: Champ Select" : l?.phase === "game" ? "Live: im Game" : S.helper ? "Live: wartet" : "Live einrichten";
   $("account").setAttribute("aria-label", mine === "Aussehen" ? "Einstellungen" : `Einstellungen von ${mine}`);
 }
 
 // ---------- Draft ----------
-const picks = () => rank({ lanes, lane: S.lane, enemy: S.enemy, games: games(), pool: pool(), blocked: [...S.bans, ...S.foes], allies: S.allies, champs, onlyMine: S.onlyMine });
+const mate = () => (PARTNER[S.lane] ? S.mate : null), foe2 = () => (PARTNER[S.lane] ? S.foe2 : null), team = (...a) => a.flat().filter(Boolean);
+const picks = () => rank({ lanes, lane: S.lane, enemy: S.enemy, games: games(), pool: pool(), blocked: team(S.bans, S.foes, foe2()), allies: team(S.allies, mate()), mate: mate(), champs, onlyMine: S.onlyMine });
 function drawDraft() {
   $("onlymine").checked = S.onlyMine;
   const list = picks(), sel = list.find((x) => x.champ === S.pick) || list[0], other = me() && S.me !== S.mine;
@@ -93,7 +108,17 @@ function drawDraft() {
     || `<li class="note">${S.onlyMine ? "Auf dieser Lane kennt die Seite noch keine Champions von dir. Stell deinen Pool zusammen oder verbinde deinen Account." : "Für diese Lane fehlen noch Daten."}</li>`;
   $("more").hidden = list.length <= S.show;
   drawDetail(sel);
+  drawNeeds(sel, list);
   chips(list.slice(0, S.show).map((x) => x.champ));
+}
+// Was hat das Team, was fehlt, und welche deiner Picks bringen es mit?
+function drawNeeds(sel, list) {
+  const ids = team(S.allies, mate(), sel?.champ), needs = teamNeeds(ids, champs, kits), gap = needs.filter((x) => !x.ok), without = teamNeeds(team(S.allies, mate()), champs, kits).filter((x) => !x.ok);
+  const names = (l) => l.map((id) => name(id)).join(", ");
+  const tip = without.map((x) => [x, list.filter((p) => x.fits(p.champ)).slice(0, 3).map((p) => p.champ)]).filter(([, l]) => l.length).slice(0, 3);
+  $("needs").innerHTML = needs.length ? `<h2>Euer Team</h2><ul class="needs">${needs.map((x) => `<li class="${x.ok ? "ok" : x.soft ? "maybe" : "gap"}"><b>${x.label}</b><small>${x.ok ? esc(names(x.by)) : x.by.length ? `nur ${esc(names(x.by))}` : x.soft ? "wäre ein Bonus" : "fehlt"}</small></li>`).join("")}</ul>
+    ${tip.length ? `<h3>Das würde passen</h3><div class="suggest">${tip.map(([x, l]) => `<div><small>${x.label}</small>${l.map((id) => `<button data-choose="${id}">${icon(id)}${esc(name(id))}</button>`).join("")}</div>`).join("")}</div>` : gap.length ? "" : `<p>Alles Wichtige ist da.</p>`}
+    <p class="soft">Einschätzung nach den Champion-Kits, mit ${esc(name(sel?.champ))} als deinem Pick.</p>` : `<h2>Euer Team</h2><p class="soft">Trag deine Mitspieler ein, dann steht hier, was dem Team fehlt und welche Picks es mitbringen.</p>`;
 }
 // Wer gewinnt die Lane? Kommt je Matchup von OP.GG, der Server merkt sich die Antwort einen Tag.
 const LANE_WORD = { me: "Lane für dich", even: "Lane even", foe: "Lane für Gegner" };
@@ -120,8 +145,10 @@ function drawSlots() {
   const row = (label, key, max, cls = "") => `<div><span>${label}</span>${S[key].map((id) =>
     `<button class="slot ${cls}" data-drop="${key}" data-id="${id}" aria-label="${esc(name(id))} entfernen" title="${esc(name(id))} entfernen">${icon(id)}</button>`).join("")}
     ${S[key].length < max ? `<button class="slot add" data-pick="${key}" aria-label="${label}: Champion hinzufügen">+</button>` : ""}</div>`;
-  $("slots").innerHTML = row("Dein Team", "allies", 4) + row("Enemy Team", "foes", 4) + row("Gebannt", "bans", 10, "ban")
-    + (S.enemy || S.allies.length || S.foes.length || S.bans.length ? `<button data-act="reset">Neuer Draft</button>` : "");
+  const other = PARTNER[S.lane], one = (key, label) => `<div class="partner"><span>${label}</span><button class="${S[key] ? "" : "add"}" data-pick="${key}">${S[key] ? `${icon(S[key])}${esc(name(S[key]))}` : "Wählen"}</button>${S[key] ? `<button data-clear="${key}" aria-label="${label} entfernen">Entfernen</button>` : ""}</div>`;
+  const what = other === "UTILITY" ? "Support" : "ADC";
+  $("slots").innerHTML = (other ? one("mate", `Dein ${what}`) + one("foe2", `Enemy ${what}`) : "") + row(other ? "Rest deines Teams" : "Dein Team", "allies", other ? 3 : 4) + row(other ? "Rest vom Enemy Team" : "Enemy Team", "foes", other ? 3 : 4) + row("Gebannt", "bans", 10, "ban")
+    + (S.enemy || mate() || foe2() || S.allies.length || S.foes.length || S.bans.length ? `<button data-act="reset">Neuer Draft</button>` : "");
 }
 
 const itemLi = (id, extra = "") => items[id] ? `<li>${icon(id, "i")}<span>${esc(items[id].name)}${extra}</span></li>` : "";
@@ -133,18 +160,19 @@ function drawDetail(x) {
   const p = x.parts;
   const parts = [part(S.enemy ? "Matchup online" : "Stärke online", p.meta),
     x.onChamp.n ? part(`Du mit ${n}`, p.form) : "", x.direct.n && S.enemy ? part(`Du gegen ${foe}`, p.vs) : "",
-    p.practice < -0.05 ? part("Wenig Übung", p.practice) : "", x.fit.points ? part("Passt ins Team", p.team) : ""].join("");
+    p.practice < -0.05 ? part("Wenig Übung", p.practice) : "", x.fit.points ? part("Passt ins Team", p.team) : "", x.pair.n ? part(`Mit ${esc(name(mate()))}`, p.duo) : ""].join("");
   const build = lanes[S.lane]?.[x.champ]?.build;
-  const team = [S.enemy, ...S.foes].map((id) => champs[id]).filter(Boolean);
-  const changes = adapt(champs[x.champ], champs[S.enemy], team, items, build);
+  const foes = team(S.enemy, foe2(), S.foes).map((id) => champs[id]).filter(Boolean);
+  const changes = adapt(champs[x.champ], champs[S.enemy], foes, items, build);
   const lg = laneStats(games().filter((g) => g.lane === S.lane && g.champ === x.champ), S.tl);
   const mine = ownItems(games().filter((g) => g.champ === x.champ && g.lane === S.lane), items);
   const sure = S.enemy ? (x.meta.n >= 800 ? "" : x.meta.n >= 150 ? "Mittlere Datenlage" : "Dünne Datenlage, eher eine Tendenz") : "";
   $("detail").innerHTML = `<h2>Warum ${n}${foe ? ` gegen ${foe}` : ""}?</h2>
     <div class="parts">${parts}</div>
     <p class="soft">Prozentpunkte gegenüber einem ausgeglichenen Matchup. ${S.enemy ? `${nf(x.meta.n)} Games online` : `${nf(x.meta.n)} Games online auf dieser Lane`}${sure ? `. ${sure}` : ""}.${x.fit.notes.length ? " " + esc(x.fit.notes.map((t) => t[0].toUpperCase() + t.slice(1)).join(". ")) + "." : ""}</p>
+    ${mate() ? `<p>${x.pair.n ? `<b>${n} und ${esc(name(mate()))}</b> gewinnen zusammen ${pct(x.pair.raw)} aus ${nf(x.pair.n)} Games (OP.GG).` : `Für ${n} und ${esc(name(mate()))} zusammen gibt es online zu wenig Daten.`}</p>` : ""}
     ${build ? `<h3>Standard-Build</h3><ul class="items">${[...(build.start || []), build.boots, ...(build.core || []), ...(build.more || [])].filter(Boolean).filter((id, i, a) => a.indexOf(id) === i).map((id) => itemLi(id)).join("")}</ul>
-      ${build.runes?.length ? `<p><b>Runes:</b> ${build.runes.map(esc).join(", ")}</p>` : ""}${build.skills ? `<p><b>Skill Max:</b> ${esc(build.skills)}</p>` : ""}` : ""}
+      ${runeList("Runes", build.runes)}${build.skills ? `<p><b>Skill Max:</b> ${esc(build.skills)}</p>` : ""}` : ""}
     ${lg.n >= 2 ? `<p><b>Deine Lane mit ${n}:</b> ${lg.won} gewonnen, ${lg.lost} verloren${lg.g10 != null ? `, ${sgn(lg.g10)} Gold und ${sgn(lg.c10)} CS bei Minute 10` : ""}</p>` : ""}
     <p><a class="button main" href="#spielplan">Spielplan für dieses Matchup</a></p>
     <div id="advice"></div>
@@ -168,12 +196,12 @@ async function loadAdvice(champ) {
   if (!a || !box?.isConnected) return;
   box.innerHTML = `<h3>Build in diesem Matchup</h3>${a.lane ? `<p><b>${LANE_WORD[a.lane]}</b>${a.solo ? `, Solo Kill ${a.solo === "even" ? "even" : a.solo === "me" ? "für dich" : "für den Gegner"}` : ""}. ${esc(a.style)}.</p>` : ""}
     <ul class="items">${[a.boots, ...a.core].map((id) => itemLi(id)).join("")}</ul>
-    ${a.runes.length ? `<p><b>Runes:</b> ${a.runes.map(esc).join(", ")}</p>` : ""}${a.tip ? `<p lang="en">${esc(a.tip)} <span class="soft">(OP.GG)</span></p>` : ""}`;
+    ${runeList("Runes", a.runes)}${a.tip ? `<p lang="en">${esc(a.tip)} <span class="soft">(OP.GG)</span></p>` : ""}`;
 }
 
 // ---------- Champion-Auswahl ----------
 let target = "enemy";
-const TITLES = { me: "Dein Champion", enemy: "Gegner auf deiner Lane", allies: "Pick in deinem Team", foes: "Pick im Enemy Team", bans: "Gebannte Champions", pool: "Dein Champion-Pool", jgl: "Enemy Jungler", bg: "Hintergrund wählen", tone: "Farbtöne wählen", aram: "Dein ARAM-Champion" };
+const TITLES = { me: "Dein Champion", enemy: "Gegner auf deiner Lane", allies: "Pick in deinem Team", foes: "Pick im Enemy Team", bans: "Gebannte Champions", pool: "Dein Champion-Pool", jgl: "Enemy Jungler", bg: "Hintergrund wählen", tone: "Farbtöne wählen", aram: "Dein Champion", mate: "Dein Partner auf der Botlane", foe2: "Zweiter Gegner auf der Botlane" };
 function openPicker(t) {
   target = t;
   $("pickertitle").textContent = t === "pool" ? `${TITLES.pool} auf ${laneName[S.lane]}` : TITLES[t];
@@ -185,12 +213,12 @@ function openPicker(t) {
 function drawGrid() {
   const norm = (s) => s.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
   const q = norm($("search").value);
-  const at = target === "jgl" ? "JUNGLE" : S.lane, share = (id) => lanes[at]?.[id]?.n || 0;
-  const on = target === "pool" ? pool() : target === "enemy" ? [S.enemy] : target === "me" ? [S.pick] : target === "jgl" ? [S.jgl] : target === "aram" ? [S.aram] : target === "bg" ? [S.look.bc] : target === "tone" ? [S.look.fc] : S[target];
+  const at = target === "jgl" ? "JUNGLE" : ["mate", "foe2"].includes(target) ? PARTNER[S.lane] : S.lane, share = (id) => lanes[at]?.[id]?.n || 0;
+  const on = target === "pool" ? pool() : target === "enemy" ? [S.enemy] : target === "me" ? [S.pick] : ["jgl", "mate", "foe2"].includes(target) ? [S[target]] : target === "aram" ? [S.aram] : target === "bg" ? [S.look.bc] : target === "tone" ? [S.look.fc] : S[target];
   const total = Object.values(lanes[at] || {}).reduce((s, c) => s + c.n, 0);
   const list = Object.keys(champs).map(Number).filter((id) => norm(champs[id].name).includes(q));
   // Beim Lane-Gegner stehen die üblichen Champions der Lane vorn, sonst alphabetisch.
-  const common = (id) => ["enemy", "me", "pool", "jgl"].includes(target) && share(id) > total * 0.004;
+  const common = (id) => ["enemy", "me", "pool", "jgl", "mate", "foe2"].includes(target) && share(id) > total * 0.004;
   list.sort((a, b) => common(b) - common(a) || champs[a].name.localeCompare(champs[b].name, "de"));
   $("grid").innerHTML = list.map((id) => `<button data-champ="${id}" aria-pressed="${on.includes(id)}">${icon(id)}${esc(name(id))}</button>`).join("") || "<p>Kein Champion mit diesem Namen.</p>";
 }
@@ -198,6 +226,7 @@ function choose(id) {
   const toggle = (a) => (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]);
   if (target === "enemy") { S.enemy = id; if (view() === "draft") S.pick = null; $("picker").close(); }
   else if (target === "me") { S.pick = id; $("picker").close(); }
+  else if (target === "mate" || target === "foe2") { S[target] = id; $("picker").close(); }
   else if (target === "jgl") { S.jgl = id; $("picker").close(); }
   else if (target === "aram") { S.aram = id; S.aug = null; $("picker").close(); }
   else if (target === "bg") { Object.assign(S.look, { b: "own", bc: id }); $("picker").close(); }
@@ -223,12 +252,13 @@ function drawPlan() {
   const p = gameplan({ lane: S.lane, me, foe, wr: m.wr, my, their, kits: { me: kits[id], foe: kits[S.enemy] }, items, advice: a, record: rec });
   top(`${me.name} gegen ${foe.name}`, `${p.lead}. ${pct(m.wr)} erwartete Winrate${m.n ? ` aus ${nf(m.n)} Games online` : ", geschätzt aus der Stärke beider Champions"}`);
   const meter = ([n, x, src]) => `<li><span>${n}<small>${src}</small></span><i style="--p:${50 - x * 50}%"></i><span class="who ${x > 0.12 ? "up" : x < -0.12 ? "down" : "soft"}">${x > 0.12 ? "Du" : x < -0.12 ? esc(foe.name) : "Even"}</span></li>`;
-  const list = (l, cls) => `<ul class="${cls}">${l.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+  const rich = (x) => (my?.build?.core || []).filter((i) => items[i]).reduce((t, i) => t.replace(esc(items[i].name), `<span class="ref">${icon(i, "i")}${esc(items[i].name)}</span>`), esc(x));
+  const list = (l, cls) => `<ul class="${cls}">${l.map((x) => `<li>${rich(x)}</li>`).join("")}</ul>`;
   const phases = (ps) => `<ol class="phases">${ps.map((x) => `<li><header><time>${x.time}</time><h3>${esc(x.title)}</h3></header><div>${list(x.do, "do")}${list(x.watch, "watch")}</div></li>`).join("")}</ol>`;
   const box = (t, l, cls = "") => (l?.length ? `<section class="box ${cls}"><h3>${t}</h3>${list(l, "tips")}</section>` : "");
   const note = `${S.lane}:${id}:${S.enemy}`;
   const body = {
-    lane: () => `${phases(p.phases)}<div class="grid3">${box("Wave Management", p.waves)}${box("Deine Ziele", p.goals)}${box(`Gegen ${esc(foe.name)}`, kits[S.enemy]?.foe)}</div>
+    lane: () => `${duoBox(id)}${phases(p.phases)}<div class="grid3">${box("Wave Management", p.waves)}${box("Deine Ziele", p.goals)}${box(`Gegen ${esc(foe.name)}`, kits[S.enemy]?.foe)}</div>
       ${S.lane === "UTILITY" || S.lane === "BOTTOM" ? `<p class="soft">Die Lane-Wertung vergleicht dich mit deinem direkten Gegenüber. In der Botlane entscheidet das Duo mit.</p>` : ""}`,
     jungle: () => drawJungle(),
     late: () => `${phases(p.later)}<div class="grid3">${box("Roams und Map", p.roam)}<section class="box"><h3>Teamfights</h3><p>${esc(p.fight)}</p></section>${box(`Mit ${esc(me.name)}`, kits[id]?.me)}</div>
@@ -240,8 +270,19 @@ function drawPlan() {
       <section class="box hot"><h2>Darauf kommt es an</h2><ol class="keys">${p.keys.map((k) => `<li>${esc(k)}</li>`).join("")}</ol>${a?.tip ? `<p lang="en"><b>OP.GG:</b> ${esc(a.tip)}</p>` : ""}</section></div>
     <div class="tabs" role="group" aria-label="Teil des Spielplans">${TABS.map(([k, n]) => `<button data-tab="${k}" aria-pressed="${S.tab === k}">${n}</button>`).join("")}</div>
     <div class="tabbody">${body[S.tab]()}</div>
-    <section class="box"><h3><label for="note">Deine Notizen zu diesem Matchup</label></h3><textarea id="note" rows="3" data-key="${note}" placeholder="Was hat funktioniert, was nicht?">${esc(S.notes[note])}</textarea><p class="soft">Bleiben in diesem Browser gespeichert. Zeiten gelten für Normal und Ranked in Season 2026, Item-Zeitpunkte sind Schätzungen.</p></section>`;
+    <section class="box" id="notes"><h2>Deine Notizen gegen ${esc(foe.name)}</h2>
+      <form id="noteform"><label for="note">Was lief schlecht, was willst du wissen?</label><textarea id="note" rows="2" maxlength="400" data-key="${note}" placeholder="Zum Beispiel: Ich sterbe immer Level 6. Was mache ich gegen sein W?">${esc(S.draftNote)}</textarea><button class="main">Speichern und Tipp zeigen</button></form>
+      <ol class="notes">${noteList(S.notes[note]).map((x, i) => { const a2 = answer(x.t, { me, foe, meKit: kits[id], foeKit: kits[S.enemy], lane: S.lane, items, plan: p }); return `<li><div><p class="quote">${esc(x.t)}</p><button data-unnote="${i}" data-key="${note}" aria-label="Notiz löschen: ${esc(x.t.slice(0, 40))}">Löschen</button></div>${a2.tips.map(([h, t]) => `<h4>${esc(h)}</h4><p>${rich(t)}</p>`).join("")}</li>`; }).join("")}</ol>
+      <p class="soft">Notizen bleiben in diesem Browser. Die Tipps kommen aus Skill-Daten und Faustregeln der Seite, nicht von einer KI. Zeiten gelten für Normal und Ranked in Season 2026, Item-Zeitpunkte sind Schätzungen.</p></section>`;
   if (planAdvice.key !== key) advice(id).then((data) => { planAdvice = { key, data }; if (data && !document.activeElement?.matches("#note")) drawIf("spielplan"); });
+}
+function duoBox(id) {
+  const other = PARTNER[S.lane];
+  if (!other) return "";
+  const d = duoPlan({ lane: S.lane, me: id, mate: S.mate, foe: S.enemy, foe2: S.foe2, champs, kits, pair: duo(lanes, S.lane, id, S.mate), enemyPair: duo(lanes, S.lane, S.enemy, S.foe2) });
+  const slot = (c, key, text) => `<button class="slotline" data-pick="${key}">${c ? icon(c) : ""}<span><small>${text}</small>${c ? esc(name(c)) : "Wählen"}</span></button>`, w = other === "UTILITY" ? "Support" : "ADC";
+  return `<section class="box hot"><h3>2v2 auf der Botlane</h3><div class="row">${slot(S.mate, "mate", `Dein ${w}`)}${slot(S.foe2, "foe2", `Enemy ${w}`)}</div>
+    ${d.facts.map((x) => `<p>${esc(x)}</p>`).join("")}<ul class="tips">${d.tips.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>${d.open.length ? `<p class="soft">Noch offen: ${esc(d.open.join(" und "))}. Bis dahin zählt nur, was schon feststeht.</p>` : ""}</section>`;
 }
 const curveLine = (x, k) => (x == null ? "<i></i><span class=\"soft\">fehlt</span>" : `<i style="--w:${Math.max(2, Math.min(100, (x - 40) * 5))}%;--k:${k}"></i><span class="num">${pct(x)}</span>`);
 function spells(c, kit, key, order, hint) {
@@ -252,7 +293,7 @@ function buildBox(me, b, live) {
   if (!b) return "";
   const row = (t, ids) => (ids?.filter(Boolean).length ? `<div><small>${t}</small><ul class="items">${ids.filter(Boolean).map((x) => itemLi(x)).join("")}</ul></div>` : "");
   return `<section class="box"><h3>${live ? "Build in genau diesem Matchup" : `Standard-Build für ${esc(me.name)}`}</h3><div class="build">${row("Start", b.start)}${row("Core", b.core)}${row("Boots", [b.boots])}${row("Danach", b.more)}</div>
-    ${b.runes?.length ? `<p><b>Runes:</b> ${b.runes.map(esc).join(", ")}</p>` : ""}${b.sums?.length ? `<p><b>Summoner Spells:</b> ${b.sums.map((x) => esc(SUMS[x] || x)).join(", ")}</p>` : ""}${b.skills ? `<p><b>Skill Max:</b> ${esc(b.skills)}</p>` : ""}</section>`;
+    ${runeList("Runes", b.runes)}${runeList("Summoner Spells", b.sums)}${b.skills ? `<p><b>Skill Max:</b> ${esc(b.skills)}</p>` : ""}</section>`;
 }
 
 // ---------- Enemy Jungle ----------
@@ -313,7 +354,13 @@ async function loadTimelines() {
   S.tlJob = null;
   save(); if (!document.activeElement?.matches("input,textarea")) { drawIf("bilanz"); drawIf("spielplan"); }
 }
-document.addEventListener("input", (e) => { if (e.target.id === "note") { S.notes[e.target.dataset.key] = e.target.value; save(); } });
+document.addEventListener("input", (e) => { if (e.target.id === "note") S.draftNote = e.target.value; });
+function addNote(form) {
+  const f = form.querySelector("#note"), t = f.value.trim();
+  if (!t) return f.focus();
+  S.notes = { ...S.notes, [f.dataset.key]: [{ t, ts: Date.now() }, ...noteList(S.notes[f.dataset.key])].slice(0, 30) };
+  S.draftNote = ""; save(); f.blur(); draw(); $("note").focus({ preventScroll: true });
+}
 
 // ---------- Bilanz ----------
 const wrBar = (r, label, img) => `<li>${img ?? ""}<span>${label}</span><i style="--w:${r.wr}%;--k:var(--${r.wr >= 50 ? "up" : "down"})"></i><span class="num">${pct(r.wr, 0)} <span class="soft">${r.w}:${r.n - r.w}</span></span></li>`;
@@ -324,7 +371,7 @@ const me = () => S.group?.find((p) => p.id === S.me);
 const loginForm = (t, tag = "h2") => `<form class="formbox" id="login"><${tag}>${t}</${tag}>${msg()}<div class="wide"><label for="riotid">Riot-ID<input id="riotid" type="text" value="${esc(S.riotId)}" placeholder="Name#EUW" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
   <label for="platform">Region<select id="platform">${(config.platforms || ["euw1"]).map((p) => `<option value="${esc(p)}" ${p === S.platform ? "selected" : ""}>${esc(p.replace(/\d$/, "").toUpperCase())}</option>`).join("")}</select></label></div>
   <fieldset><legend>Welchen API-Key hast du?</legend><div class="seg">${[["temp", "Temporär", "24 Stunden"], ["perm", "Dauerhaft", "einmal beantragen"]].map(([v, n, t]) => `<label for="kt-${v}"><input type="radio" name="keytype" id="kt-${v}" value="${v}" ${S.keyType === v ? "checked" : ""}>${n}<small>${t}</small></label>`).join("")}</div></fieldset>
-  <label for="key">Dein Riot-API-Key<input id="key" type="password" placeholder="RGAPI-..." autocomplete="off" required></label>
+  <label for="key">Dein Riot-API-Key<input id="key" type="password" value="${esc(S.tryKey)}" placeholder="RGAPI-..." autocomplete="off" required></label>
   <details class="hint temp"><summary>So bekommst du ihn sofort</summary><ol><li>Auf <a href="https://developer.riotgames.com" target="_blank" rel="noopener">developer.riotgames.com</a> mit deinem Riot-Account anmelden.</li><li>Auf der Startseite „Regenerate API Key“ drücken und den Key kopieren.</li></ol>Er gilt 24 Stunden. Danach trägst du einen neuen ein, deine Games bleiben gespeichert.</details>
   <details class="hint perm"><summary>So beantragst du ihn einmalig</summary><ol><li>Auf <a href="https://developer.riotgames.com" target="_blank" rel="noopener">developer.riotgames.com</a> anmelden und „Register Product“ öffnen.</li><li>„Personal API Key“ wählen und kurz beschreiben, wofür du ihn brauchst.</li><li>Auf die Freigabe von Riot warten und den Key hier eintragen.</li></ol>Er läuft nicht täglich ab. Bis er da ist, nimm den temporären.</details>
   <button class="main">Anmelden</button><p>Key und Anmeldung merkt sich nur dieses Gerät. Der Server lädt damit deine Games und speichert den Key nicht. Dein Riot-Passwort brauchst du nie.</p>${tag === "h1" ? `<p><a href="#draft">Ohne Anmeldung umsehen</a></p>` : ""}</form>`;
@@ -335,7 +382,7 @@ function drawBilanz() {
   if (config.live && !p) { top("Deine Bilanz"); v.innerHTML = `<div class="main-col">${S.msg ? loginForm("Anmelden") : "<p>Wird geladen.</p>"}</div>`; return; }
   const all = games(), rows = all.filter((g) => g.lane === S.lane), t = tally(rows), own = !p || p.id === S.mine, tl = own ? S.tl : {}, work = focus(all, tl).slice(0, 5), st = laneStats(rows, tl);
   top(p && !own ? `Bilanz von ${p.name}` : "Deine Bilanz", p ? `${p.tier ? `${esc(p.tier[0] + p.tier.slice(1).toLowerCase())} ${esc(p.division)}, ${p.lp} LP` : "Ohne Rang"}, ${nf(all.length)} Games ausgewertet` : "");
-  const sync = S.sync ? `<div class="note" role="status">${S.sync.wait ? `Riot bremst kurz, weiter in ${S.sync.wait} s.` : "Games werden geladen."} ${nf(S.sync.done)} von ${nf(S.sync.total)}<progress max="${S.sync.total || 1}" value="${S.sync.done}"></progress></div>` : "";
+  const sync = S.sync && !S.sync.quiet ? `<div class="note" role="status">${S.sync.wait ? `Riot bremst kurz, weiter in ${S.sync.wait} s.` : "Games werden geladen."} ${nf(S.sync.done)} von ${nf(S.sync.total)}<progress max="${S.sync.total || 1}" value="${S.sync.done}"></progress></div>` : "";
   const byEnemy = summary(rows, "enemy").filter((r) => r.n >= 3);
   const hard = byEnemy.filter((r) => r.wr < 50).sort((a, b) => a.wr - b.wr || b.n - a.n).slice(0, 6), easy = byEnemy.filter((r) => r.wr >= 50).sort((a, b) => b.wr - a.wr || b.n - a.n).slice(0, 6);
   const top2 = autoLook(all), sum = Object.fromEntries(summary(all, "champ").map((r) => [r.id, r]));
@@ -369,16 +416,17 @@ function profile(st, rows, tl) {
     ${S.tlJob ? `<p class="soft" role="status">Zeitverläufe werden ausgewertet: ${S.tlJob.done} von ${S.tlJob.total}.</p>` : ""}`;
 }
 
-async function runSync(older = false) {
-  if (S.sync || !S.mine) return;
+async function runSync(older = false, quiet = false) {
+  if (S.sync || !S.mine || !S.key) return;
   const id = S.mine;
-  S.msg = ""; S.sync = { done: 0, total: 0, wait: 0 }; draw();
+  S.sync = { done: 0, total: 0, wait: 0, quiet };
+  if (!quiet) { S.msg = ""; draw(); }
   const pause = async (sec) => { for (let s = sec; s > 0; s--) { S.sync.wait = s; drawIf("bilanz"); await new Promise((r) => setTimeout(r, 1000)); } S.sync.wait = 0; };
   try {
     let scan;
     while (!scan) try { scan = await api("/scan", { older }); } catch (e) { if (e.error !== "wait") throw e; await pause(e.retryAfter); }
     if (older && scan.end) S.msg = "Riot liefert keine älteren Games mehr.";
-    S.sync.total = scan.left;
+    S.sync.total = scan.left; if (scan.left) S.sync.quiet = false;
     let left = scan.left, turn = 0;
     while (left > 0 && S.mine === id) {
       try {
@@ -389,10 +437,11 @@ async function runSync(older = false) {
         if (r.retryAfter && left) await pause(r.retryAfter);
       } catch (e) { if (e.error !== "wait") throw e; await pause(e.retryAfter); }
     }
-  } catch (e) { S.msg = e.message; S.badKey = e.error === "key"; if (e.error === "session") S.session = ""; }
+  } catch (e) { if (!quiet || ["key", "session"].includes(e.error)) { S.msg = e.message; S.badKey = e.error === "key"; if (e.error === "session") { S.tryKey = S.key; S.session = ""; } } }
+  const before = JSON.stringify([S.games.length, S.group]);
   S.sync = null;
   await Promise.all([loadGames(), loadGroup()]).catch(() => {});
-  draw();
+  if (!quiet || before !== JSON.stringify([S.games.length, S.group])) redraw();
   loadTimelines();
 }
 const loadGames = async () => { const id = S.me; const r = id ? (await api("/games?player=" + encodeURIComponent(id))).games : []; if (id === S.me) { S.games = r; updateAuto(); applyLook(); } };
@@ -407,10 +456,63 @@ async function enter() {
     S.msg = "";
   } catch (e) { S.msg = e.message; if (e.error === "session") S.session = ""; }
   save(); draw();
-  if (S.group?.find((x) => x.id === S.mine)?.todo > 0) runSync(); else loadTimelines();
+  if (S.session) runSync(false, S.games.length > 0);
 }
 
-const forget = () => Object.assign(S, { session: "", key: "", mine: null, me: null, games: [], group: null, badKey: false, auto: null, tl: {} });
+// Aktualisieren, ohne jemandem beim Tippen oder in der Auswahl dazwischenzufunken.
+const redraw = () => { if (!document.activeElement?.matches("input:not([type=checkbox]),textarea,select") && !$("picker").open) draw(); else later = true; };
+let later = false;
+addEventListener("focusout", () => setTimeout(() => { if (later && !$("picker").open) { later = false; redraw(); } }, 50));
+
+// ---------- Live ----------
+let timer = 0, lastGame = 0, lastSync = Date.now(), lastMeta = Date.now(), build = null;
+async function tick() {
+  clearTimeout(timer);
+  if (!config.live || document.hidden) return;
+  const now = Date.now();
+  if (S.session) {
+    if (S.liveOn) try {
+      let live = S.helper ? (await api("/live")).live : null;
+      // Ohne Daten vom Helfer einmal pro Minute bei Riot nachsehen, ob ein Game läuft.
+      if ((!live || live.phase === "none") && S.key && !S.badKey) {
+        if (now - lastGame > 6e4) { lastGame = now; live = (await api("/game", null, true)).live; if (live) live.from = "riot"; } else if (S.live?.from === "riot") live = S.live;
+      }
+      takeLive(live && live.phase !== "none" ? live : null);
+    } catch (e) { if (e.error === "key") { S.badKey = true; S.msg = e.message; } }
+    // Neue Games, Gruppe und Winrates alle fünf Minuten, damit offene Seiten bei allen gleich sind.
+    if (now - lastSync > 3e5 && !S.badKey) { lastSync = now; runSync(false, true); }
+  }
+  if (now - lastMeta > 3e5) { lastMeta = now; loadLive().then(redraw, () => {}); checkBuild(); }
+  clearTimeout(timer);
+  timer = setTimeout(tick, S.live?.phase === "select" ? 2500 : S.helper ? 6000 : 30000);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+function takeLive(live) {
+  const was = S.live, key = JSON.stringify(live);
+  if (key === S.liveKey) return;
+  S.live = live; S.liveKey = key;
+  if (live) {
+    const fresh = !was || was.phase !== live.phase || was.mode !== live.mode;
+    if (live.mode === "aram" || live.mode === "arena") {
+      if (live.me.c) S.aram = live.me.c;
+      if (fresh) location.hash = "#" + live.mode;
+    } else if (live.mode === "rift") {
+      const d = fromLive(live, lanes, S.lane);
+      Object.assign(S, { lane: d.lane, mate: d.mate, foe2: d.foe2, allies: d.allies, foes: d.foes, bans: d.bans, pick: d.pick || S.pick, enemy: d.enemy, jgl: d.jgl });
+      if (fresh) location.hash = live.phase === "game" && d.pick && d.enemy ? "#spielplan" : "#draft";
+    }
+  }
+  redraw();
+}
+// Nach einem Update der Seite: im Hintergrund neu laden wäre störend, deshalb ein Hinweis.
+async function checkBuild() {
+  const tag = await fetch("app.js", { method: "HEAD", cache: "no-cache" }).then((r) => r.headers.get("ETag"), () => null);
+  if (!tag) return;
+  build ??= tag;
+  $("update").hidden = build === tag;
+}
+
+const forget = () => Object.assign(S, { live: null, liveKey: "", helper: false, tryKey: "", session: "", key: "", mine: null, me: null, games: [], group: null, badKey: false, auto: null, tl: {} });
 
 // ---------- Gruppe ----------
 const groupGames = new Map();
@@ -437,62 +539,62 @@ async function drawGruppe() {
 }
 
 // ---------- Training ----------
-function newQuiz() {
-  const table = lanes[S.lane] || {}, ids = Object.keys(table).map(Number).filter((id) => champs[id]).sort((a, b) => table[b].n - table[a].n).slice(0, 35);
-  const pick = (a) => a[Math.floor(Math.random() * a.length)];
-  for (let i = 0; i < 60; i++) {
-    const enemy = pick(ids);
-    const opts = ids.filter((id) => id !== enemy && (table[id].vs[enemy]?.n || 0) >= 200).map((id) => ({ id, ...matchup(lanes, S.lane, id, enemy) })).sort((a, b) => b.wr - a.wr);
-    const best = pick(opts.slice(0, 4)), rest = opts.filter((o) => best && o.wr < best.wr - 1.5);
-    if (!best || rest.length < 3) continue;
-    const three = rest.sort(() => Math.random() - 0.5).slice(0, 3);
-    return { enemy, right: best.id, options: [best, ...three].sort(() => Math.random() - 0.5), answer: null };
-  }
-  return null;
-}
 function drawTraining() {
-  if (!S.quiz || S.quiz.lane !== S.lane) S.quiz = { ...(newQuiz() || { empty: true }), lane: S.lane };
-  const q = S.quiz, done = q.answer != null;
-  top("Welcher Pick gewinnt am häufigsten?", `Konter-Training auf ${laneName[S.lane]}`);
-  $("v-training").innerHTML = q.empty ? `<div class="main-col"><p class="note">Für diese Lane reichen die Daten noch nicht für ein Quiz.</p></div>` : `<aside><div class="foe">${art(q.enemy)}<div><small>Der Gegner pickt</small><h2>${esc(name(q.enemy))}</h2></div></div>
+  if (!S.quiz || S.quiz.lane !== S.lane || S.quiz.want !== S.quizKind) S.quiz = makeQuestion({ lanes, lane: S.lane, champs, kits, items }, S.quizKind);
+  const q = S.quiz, done = q.answer != null, ok = q.answer === q.right, get = (k) => q.options.find((o) => o.key === k);
+  top(q.title, `Training auf ${laneName[S.lane]}`);
+  const face = (o) => (o.champ ? art(o.champ) : o.item ? icon(o.item, "i") : ""), label = (o) => esc(o.champ ? name(o.champ) : o.item ? items[o.item].name : o.label);
+  $("v-training").innerHTML = `<aside>${q.enemy ? `<div class="foe">${art(q.enemy)}<div><small>Dein Gegner</small><h2>${esc(name(q.enemy))}</h2></div></div>` : ""}
       <div class="count"><div><b class="num">${S.streak}</b><span class="soft">in Folge</span></div><div><b class="num">${S.best}</b><span class="soft">Rekord</span></div></div></aside>
-    <div class="main-col"><div class="answers">${q.options.map((o) => `<button data-answer="${o.id}" ${done ? "disabled" : ""} class="pick ${done && o.id === q.right ? "right" : done && o.id === q.answer ? "wrong" : ""}">${art(o.id)}<span><b>${esc(name(o.id))}</b>${done ? `<strong class="num">${pct(o.wr)}</strong>` : ""}</span></button>`).join("")}</div>
-      <div class="verdict" role="status">${done ? `<span>${q.answer === q.right ? "Richtig." : `Besser wäre ${esc(name(q.right))}.`}</span><button class="main" data-act="next">Nächster Gegner</button>` : "Tippe auf deinen Pick."}</div></div>`;
+    <div class="main-col"><div class="tabs" role="group" aria-label="Art der Fragen">${KINDS.map(([k, n]) => `<button data-kind="${k}" aria-pressed="${S.quizKind === k}">${n}</button>`).join("")}</div>
+      <p class="ask">${esc(q.text)}</p>
+      <div class="answers ${q.options[0].champ ? "" : q.options[0].item ? "withitem" : "words"}">${q.options.map((o) => `<button data-answer="${esc(o.key)}" ${done ? "disabled" : ""} class="pick ${done && o.key === q.right ? "right" : done && o.key === q.answer ? "wrong" : ""}">${face(o)}<span><b>${label(o)}</b>${done && o.value ? `<strong class="num">${pct(o.value)}</strong>` : ""}</span></button>`).join("")}</div>
+      <div role="status">${done ? `<div class="verdict"><span class="${ok ? "up" : "down"}">${ok ? "Richtig." : `Leider falsch. Richtig ist: ${label(get(q.right))}.`}</span><button class="main" data-act="next">Nächste Frage</button></div>
+        <section class="box"><h3>Warum?</h3><ul class="why">${[get(q.right), ...q.options.filter((o) => o.key !== q.right).sort((a, b) => (b.key === q.answer) - (a.key === q.answer))].map((o) => `<li class="${o.key === q.right ? "yes" : "no"}"><b>${label(o)}${o.key === q.answer && !ok ? " (deine Antwort)" : ""}</b><span>${esc(o.why)}</span></li>`).join("")}</ul><p class="soft">${esc(q.source)}</p></section>` : ""}</div></div>`;
 }
 
-// ---------- ARAM ----------
-let aram = null, augQuery = "";
+// ---------- ARAM und Arena ----------
+const fun = { aram: null, arena: null };
+let augQuery = "";
 const plainText = (s) => s.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
-async function drawAram() {
-  const v = $("v-aram");
-  top("ARAM und Augments", "Eigene Empfehlungen für ARAM: Mayhem, getrennt von deiner Bilanz");
-  if (!aram) {
+const RARITY = ["Silver", "Gold", "Prismatic"];
+async function drawFun(mode) {
+  const v = $("v-" + mode), arena = mode === "arena";
+  $("v-" + (arena ? "aram" : "arena")).innerHTML = "";
+  top(arena ? "Arena und Augments" : "ARAM und Augments", arena ? "Was zu deinem Champion passt, getrennt von deiner Bilanz" : "Eigene Empfehlungen für ARAM: Mayhem, getrennt von deiner Bilanz");
+  if (!fun[mode]) {
     v.innerHTML = `<div class="main-col"><p>Wird geladen.</p></div>`;
-    try { aram = await get("data/aram.json"); } catch { v.innerHTML = `<div class="main-col"><p class="note">Die ARAM-Daten ließen sich nicht laden. Lade die Seite neu.</p></div>`; return; }
+    try { fun[mode] = await get(`data/${mode}.json`); } catch { v.innerHTML = `<div class="main-col"><p class="note">Die Daten ließen sich nicht laden. Lade die Seite neu.</p></div>`; return; }
+    if (view() !== mode) return;
   }
-  const all = Object.entries(aram.champs).map(([id, c]) => ({ id: Number(id), ...c })).sort((a, b) => b.wr - a.wr || a.rank - b.rank);
+  const data = fun[mode], all = arena ? [] : Object.entries(data.champs).map(([id, c]) => ({ id: Number(id), ...c })).sort((a, b) => b.wr - a.wr || a.rank - b.rank);
   // Ohne Auswahl steht der eigene Lieblings-Champion vorn.
-  S.aram ??= S.auto?.tone && aram.champs[S.auto.tone] ? S.auto.tone : all[0].id;
-  const c = aram.champs[S.aram], n = esc(name(S.aram));
-  v.innerHTML = `<aside><div class="foe">${art(S.aram)}<div><small>Du spielst</small><h2>${n}</h2><small>${pct(c.wr, 0)} Winrate in ARAM, Platz ${c.rank}</small><button data-pick="aram">Champion wechseln</button></div></div>
+  if (!data.champs[S.aram]) S.aram = S.auto?.tone && data.champs[S.auto.tone] ? S.auto.tone : all[0]?.id ?? 84;
+  const c = data.champs[S.aram], n = esc(name(S.aram));
+  v.innerHTML = `<aside><div class="foe">${art(S.aram)}<div><small>Du spielst</small><h2>${n}</h2>${arena ? "" : `<small>${pct(c.wr, 0)} Winrate in ARAM, Platz ${c.rank}</small>`}<button data-pick="aram">Champion wechseln</button></div></div>
       <label for="augq" class="find">Augment suchen<input id="augq" type="search" value="${esc(augQuery)}" placeholder="Name oder Wirkung" autocomplete="off"></label>
-      <p class="soft">Tipp auf ein Augment, um zu sehen, mit wem es am besten läuft.</p>
-      <h3>Stark in ARAM</h3><ol class="thumbs">${all.slice(0, 8).map((x) => `<li><button class="t" data-aram="${x.id}" aria-label="${esc(name(x.id))}, ${pct(x.wr, 0)}" title="${esc(name(x.id))}, ${pct(x.wr, 0)}" aria-pressed="${x.id === S.aram}">${art(x.id)}</button></li>`).join("")}</ol></aside>
+      ${arena ? "" : `<p class="soft">Tipp auf ein Augment, um zu sehen, mit wem es am besten läuft.</p>
+      <h3>Stark in ARAM</h3><ol class="thumbs">${all.slice(0, 8).map((x) => `<li><button class="t" data-aram="${x.id}" aria-label="${esc(name(x.id))}, ${pct(x.wr, 0)}" title="${esc(name(x.id))}, ${pct(x.wr, 0)}" aria-pressed="${x.id === S.aram}">${art(x.id)}</button></li>`).join("")}</ol>`}</aside>
     <div class="main-col"><section id="augs" aria-live="polite"></section>
-      <h3>Build für ${n} in ARAM</h3><ul class="items">${c.items.map((x) => itemLi(x)).join("")}</ul>
-      ${c.runes.length ? `<p><b>Runes:</b> ${c.runes.map(esc).join(", ")}</p>` : ""}${c.skills ? `<p><b>Skill Max:</b> ${esc(c.skills)}</p>` : ""}
-      <p class="soft">Die Wertung kommt von OP.GG, höher ist besser, Stand ${esc(aram.date)}. OP.GG gibt über diese Schnittstelle nur Augments ab Stufe 3 heraus. Fehlt ein Augment in der Liste, kann es trotzdem sehr gut sein. Die ARAM-Winrate und der Build gelten für ARAM allgemein.</p></div>`;
+      ${arena ? `<h3>Prismatic Items für ${n}</h3><ul class="items">${c.special.map((x) => itemLi(x)).join("")}</ul><h3>Übliche Items, die es auch in Arena gibt</h3><ul class="items">${c.items.map((x) => itemLi(x)).join("")}</ul>
+      <div class="grid2"><section class="box"><h3>Runde für Runde</h3><ul class="tips"><li>Nimm zuerst Augments, die zu deinem Hauptschaden passen, danach Überleben oder Mobility.</li><li>Zwei Augments mit derselben Idee sind meist stärker als zwei gute, die nichts miteinander zu tun haben.</li><li>Rerolle, wenn keines der drei Augments zu deinem Kit passt.</li></ul></section><section class="box"><h3>Im 2v2</h3><ul class="tips"><li>Fokussiert zusammen ein Ziel. Ein früher Kill entscheidet die meisten Runden.</li><li>Heb deinen wichtigsten Cooldown auf, bis der Gegner seinen Escape benutzt hat.</li><li>Achte auf den Feuerring: Wer in der Mitte steht, bestimmt das Ende der Runde.</li></ul></section></div>
+      <p class="soft">Einschätzung nach Champion-Kit und Beschreibung, ohne Winrates: Riot erlaubt keine Winrates für Augments und Arena-Items. „X“ steht für Werte, die vom Level abhängen. Daten von Community Dragon, Stand ${esc(data.date)}.</p>`
+      : `<h3>Build für ${n} in ARAM</h3><ul class="items">${c.items.map((x) => itemLi(x)).join("")}</ul>${runeList("Runes", c.runes)}${c.skills ? `<p><b>Skill Max:</b> ${esc(c.skills)}</p>` : ""}
+      <p class="soft">Die Wertung kommt von OP.GG, höher ist besser, Stand ${esc(data.date)}. Sie ist keine Winrate. OP.GG gibt über diese Schnittstelle nur Augments ab Stufe 3 heraus. Fehlt ein Augment in der Liste, kann es trotzdem sehr gut sein. Die ARAM-Winrate und der Build gelten für ARAM allgemein.</p>`}</div>`;
   drawAugs();
 }
 function drawAugs() {
-  const q = plainText(augQuery), mine = aram.champs[S.aram].aug, hit = ([id]) => !q || plainText(aram.augs[id].join(" ")).includes(q);
-  const li = ([id, score]) => { const open = S.aug === id;
-    const best = open ? Object.entries(aram.champs).map(([c, x]) => [Number(c), x.aug.find((a) => a[0] === id)?.[1]]).filter((x) => x[1] != null).sort((a, b) => b[1] - a[1]).slice(0, 8) : [];
-    return `<li><button data-aug="${id}" aria-expanded="${open}"><span><b>${esc(aram.augs[id][0])}</b>${aram.augs[id][1] !== aram.augs[id][0] ? `<small class="de">${esc(aram.augs[id][1])}</small>` : ""}<small>${esc(aram.augs[id][2])}</small></span><strong class="num">${score ?? ""}</strong></button>
+  const mode = view(), data = fun[mode];
+  if (!data || !$("augs")) return;
+  const arena = mode === "arena", q = plainText(augQuery), mine = data.champs[S.aram].aug, hit = ([id]) => !q || plainText(data.augs[id].join(" ")).includes(q), n = esc(name(S.aram));
+  const li = ([id, x]) => { const open = !arena && S.aug === id, a = data.augs[id];
+    const best = open ? Object.entries(data.champs).map(([c, y]) => [Number(c), y.aug.find((z) => z[0] === id)?.[1]]).filter((y) => y[1] != null).sort((y, z) => z[1] - y[1]).slice(0, 8) : [];
+    const inner = `${icon(id, "a")}<span><b>${esc(a[0])}</b><small class="de">${RARITY[a[3]]}${a[1] !== a[0] ? `, ${esc(a[1])}` : ""}</small><small>${esc(a[2])}</small>${arena && x ? `<small class="fits">Passt zu: ${esc(x)}</small>` : ""}</span>`;
+    return `<li class="r${a[3]}">${arena ? `<div class="aug">${inner}</div>` : `<button class="aug" data-aug="${id}" aria-expanded="${open}">${inner}<strong class="num">${x ?? ""}</strong></button>`}
       ${open ? `<div class="with"><small>Am besten mit</small>${best.map(([c, s]) => `<button data-aram="${c}" title="${esc(name(c))}">${icon(c)}<span>${esc(name(c))} <b class="num">${s}</b></span></button>`).join("")}</div>` : ""}</li>`; };
-  const list = mine.filter(hit), rest = q ? Object.keys(aram.augs).map((id) => [Number(id)]).filter((a) => hit(a) && !mine.some((m) => m[0] === a[0])).slice(0, 12) : [];
-  $("augs").innerHTML = `<h3>Beste Augments für ${esc(name(S.aram))}</h3>${list.length ? `<ol class="augs">${list.slice(0, q ? 30 : 12).map(li).join("")}</ol>` : `<p class="note">Kein passendes Augment mit Wertung für ${esc(name(S.aram))}.</p>`}
-    ${rest.length ? `<h3>Ohne Wertung für ${esc(name(S.aram))}</h3><ol class="augs">${rest.map(li).join("")}</ol>` : ""}`;
+  const list = mine.filter(hit), rest = q ? Object.keys(data.augs).map((id) => [Number(id)]).filter((a) => hit(a) && !mine.some((m) => m[0] === a[0])).slice(0, 12) : [], ol = (l) => `<ol class="augs">${l.map(li).join("")}</ol>`;
+  const main = !list.length ? `<p class="note">Kein passendes Augment für ${n}.</p>` : arena && !q ? [2, 1, 0].map((r) => [r, list.filter(([id]) => data.augs[id][3] === r)]).filter(([, l]) => l.length).map(([r, l]) => `<h3>${RARITY[r]}</h3>${ol(l.slice(0, 6))}`).join("") : ol(list.slice(0, q ? 30 : 12));
+  $("augs").innerHTML = `<h2>${arena ? "Passende" : "Beste"} Augments für ${n}</h2>${main}${rest.length ? `<h3>${arena ? "Weitere Treffer" : `Ohne Wertung für ${n}`}</h3>${ol(rest)}` : ""}`;
 }
 document.addEventListener("input", (e) => { if (e.target.id === "augq") { augQuery = e.target.value; drawAugs(); } });
 
@@ -503,15 +605,21 @@ function drawSettings() {
   const thumbs = (g, pick) => { const on = L[g] === "own" ? L[g + "c"] : null;
     return `<div class="thumbs">${[...new Set([RAMMUS, ...(on ? [on] : []), ...own, 711, 103, 84, 238, 412, 222, 54])].filter((id) => champs[id]).slice(0, 8).map((id) => `<button class="t" data-look="${g}" data-v="own" data-c="${id}" aria-label="${esc(name(id))}" title="${esc(name(id))}" aria-pressed="${id === on}">${art(id)}</button>`).join("")}<button data-pick="${pick}">Alle Champions</button></div>`; };
   top("Einstellungen", "Alles ändert sich sofort und bleibt auf diesem Gerät gespeichert.", `<button data-act="look">Zurück auf Standard</button>`);
-  $("v-einstellungen").innerHTML = `<h2>Hintergrund</h2><div class="opts">${opt("b", "auto", "Automatisch", "Champion mit deiner besten Winrate")}${opt("b", "rammus", "Rammus", "Der Standard")}${opt("b", "own", "Eigener Champion", L.b === "own" ? esc(name(L.bc)) : "Wähl unten aus")}</div>${thumbs("b", "bg")}
+  const live = config.live && S.session ? `<section class="box" id="livebox"><h2>Live-Daten</h2><p>Lanepick erkennt laufende Games von selbst, sobald sie laden. Für die Champ Select braucht es zusätzlich einen kleinen Helfer auf deinem Windows-PC, weil Riot sie nur im League Client zeigt.</p>
+    <label class="check"><input type="checkbox" id="liveon" ${S.liveOn ? "checked" : ""}><span>Draft automatisch ausfüllen</span></label>
+    <ol class="numbers"><li>Helfer herunterladen und die Datei <b>lanepick-live.cmd</b> doppelklicken.</li><li>Windows oder der Browser warnt vor der unbekannten Datei. Du kannst sie vorher im Editor ansehen, sie enthält nur lesbaren Text.</li><li>Fenster offen lassen, solange du spielst.</li></ol>
+    <div class="row"><button class="main" data-act="helper">${S.helper ? "Helfer neu herunterladen" : "Helfer herunterladen"}</button><span id="helpermsg" role="status"></span></div>
+    <p class="soft">Er liest nur Champions, Rollen, Bans und Modus und schickt sie an deinen Account hier. Namen und Passwörter bleiben auf dem PC. Die Datei ist persönlich, gib sie nicht weiter. Ein neuer Download macht die alte ungültig.</p></section>` : "";
+  $("v-einstellungen").innerHTML = `${live}<h2>Hintergrund</h2><div class="opts">${opt("b", "auto", "Automatisch", "Champion mit deiner besten Winrate")}${opt("b", "rammus", "Rammus", "Der Standard")}${opt("b", "own", "Eigener Champion", L.b === "own" ? esc(name(L.bc)) : "Wähl unten aus")}</div>${thumbs("b", "bg")}
     <h2 style="margin-top:26px">Farbtöne</h2><div class="opts">${opt("f", "auto", "Automatisch", "Dein meistgespielter Champion")}${opt("f", "bg", "Wie der Hintergrund", "Farben passen zum Bild")}${opt("f", "own", "Eigene Farben", L.f === "own" ? esc(name(L.fc)) : "Wähl unten aus")}</div>${thumbs("f", "tone")}
     <label class="slide" for="blur">Hintergrund weichzeichnen<input id="blur" type="range" min="0" max="20" value="${L.blur}"></label>
     <p class="soft">Automatisch zeigt Rammus, solange keine Games geladen sind. Die beste Winrate zählt ab ${MIN_GAMES} Games mit einem Champion.</p>`;
 }
+document.addEventListener("change", (e) => { if (e.target.id === "liveon") { S.liveOn = e.target.checked; save(); drawFrame(); tick(); } });
 document.addEventListener("input", (e) => { if (e.target.id === "blur") { S.look.blur = Number(e.target.value); save(); applyLook(); } });
 
 // ---------- Steuerung ----------
-const VIEWS = { draft: drawDraft, spielplan: drawPlan, bilanz: drawBilanz, gruppe: drawGruppe, training: drawTraining, aram: drawAram, einstellungen: drawSettings, anmeldung: drawLogin };
+const VIEWS = { draft: drawDraft, spielplan: drawPlan, bilanz: drawBilanz, gruppe: drawGruppe, training: drawTraining, aram: () => drawFun("aram"), arena: () => drawFun("arena"), einstellungen: drawSettings, anmeldung: drawLogin };
 // Ohne Anmeldung ist die Anmeldung die Startseite, Draft, Spielplan und Training gehen auch so.
 const view = () => {
   const h = location.hash.slice(1), out = config.live && !S.session;
@@ -525,18 +633,27 @@ function draw() {
   applyLook();
   $("app").hidden = v === "anmeldung";
   for (const k in VIEWS) $("v-" + k).hidden = k !== v;
-  document.body.classList.toggle("nolane", v === "aram" || v === "einstellungen");
+  document.body.classList.toggle("nolane", ["aram", "arena", "einstellungen"].includes(v));
   drawFrame();
-  document.querySelectorAll("nav a").forEach((a) => (a.hash === "#" + v ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+  document.querySelectorAll("nav a").forEach((a) => (a.hash === "#" + v ? (a.setAttribute("aria-current", "page"), a.parentElement.scrollTo({ left: a.offsetLeft - a.parentElement.clientWidth / 2 + a.offsetWidth / 2 })) : a.removeAttribute("aria-current")));
   VIEWS[v]();
 }
 const ACTIONS = {
-  reset: () => Object.assign(S, { enemy: null, allies: [], foes: [], bans: [], pick: null }),
+  reset: () => Object.assign(S, { enemy: null, mate: null, foe2: null, jgl: null, allies: [], foes: [], bans: [], pick: null }),
   undo: () => { S.log = S.log.slice(1); },
   refresh: () => void runSync(), older: () => void runSync(true),
   newkey: () => { S.badKey = true; },
   logout: async () => { await api("/logout", {}).catch(() => {}); forget(); },
   next: () => { S.quiz = null; },
+  helper: async () => {
+    try {
+      const [{ code }, text] = await Promise.all([api("/live/code", {}), fetch("helper.txt").then((x) => x.text())]);
+      const a = Object.assign(document.createElement("a"), { download: "lanepick-live.cmd", href: URL.createObjectURL(new Blob([text.replace("__SITE__", location.origin).replace("__CODE__", code).replace(/\r?\n/g, "\r\n")], { type: "application/octet-stream" })) });
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      S.helper = true; save(); $("helpermsg").textContent = "Heruntergeladen. Jetzt die Datei doppelklicken."; tick();
+    } catch (e) { $("helpermsg").textContent = e.message; }
+    return false;
+  },
   look: () => { S.look = { ...LOOK, b: "rammus", f: "bg" }; },
   invite: async () => {
     const link = location.origin + location.pathname;
@@ -549,11 +666,12 @@ document.addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   const d = b.dataset;
+  if (b.id === "reload") return location.reload();
   if (b.id === "pickerclose") return $("picker").close();
   if (b.id === "more") { S.show += 12; return draw(); }
   if (d.champ) return choose(Number(d.champ));
   if (d.pick) return openPicker(d.pick);
-  if (d.lane) Object.assign(S, { lane: d.lane, pick: null, show: 6, streak: view() === "training" ? 0 : S.streak });
+  if (d.lane) Object.assign(S, { lane: d.lane, ...(d.lane !== S.lane && { mate: null, foe2: null }), pick: null, show: 6, streak: view() === "training" ? 0 : S.streak });
   else if (d.choose) {
     S.pick = Number(d.choose); draw();
     if ($("detail").getBoundingClientRect().top > innerHeight * 0.75) $("detail").scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth" });
@@ -561,13 +679,20 @@ document.addEventListener("click", async (e) => {
   }
   else if (d.aug) { S.aug = S.aug === Number(d.aug) ? null : Number(d.aug); return drawAugs(); }
   else if (d.aram) { S.aram = Number(d.aram); augQuery = ""; draw(); $("title").scrollIntoView({ block: "center" }); return; }
+  else if (d.kind != null) { S.quizKind = d.kind; draw(); refocus(b); return; }
+  else if (d.clear) S[d.clear] = null;
+  else if (d.unnote) {
+    const left = noteList(S.notes[d.key]).filter((_, i) => i !== Number(d.unnote));
+    S.notes = { ...S.notes, [d.key]: left }; if (!left.length) delete S.notes[d.key];
+    save(); draw(); $("note").focus({ preventScroll: true }); return;
+  }
   else if (d.tab) { S.tab = d.tab; draw(); refocus(b); return; }
   else if (d.start) { S.start = d.start; draw(); refocus(b); return; }
   else if (d.look) Object.assign(S.look, { [d.look]: d.v }, d.c && { [d.look + "c"]: Number(d.c) });
   else if (d.drop) S[d.drop] = S[d.drop].filter((x) => x !== Number(d.id));
   else if (d.log) S.log = [{ ts: Date.now(), lane: S.lane, champ: S.pick ?? currentPick(), enemy: S.enemy, win: Number(d.log), items: [] }, ...S.log];
   else if (d.answer) {
-    S.quiz.answer = Number(d.answer);
+    S.quiz.answer = S.quiz.options.find((o) => String(o.key) === d.answer).key;
     S.streak = S.quiz.answer === S.quiz.right ? S.streak + 1 : 0;
     S.best = Math.max(S.best, S.streak);
   }
@@ -591,16 +716,18 @@ function refocus(b) {
 const currentPick = () => Number(document.querySelector('#ranking [aria-pressed="true"]')?.dataset.choose);
 document.addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (e.target.id === "noteform") return addNote(e.target);
   const button = e.target.querySelector("button");
   if (e.target.id !== "login") return;
-  const riotId = $("riotid").value.trim(), platform = $("platform").value;
-  Object.assign(S, { riotId, platform, key: $("key").value.trim(), keyType: $("kt-perm").checked ? "perm" : "temp", keyAt: Date.now() });
+  const riotId = $("riotid").value.trim(), platform = $("platform").value, keyType = $("kt-perm").checked ? "perm" : "temp", key = $("key").value.match(/RGAPI-[\w-]+/)?.[0] || $("key").value.trim();
+  // Der alte Key bleibt gültig, bis die neue Anmeldung wirklich geklappt hat. Eingaben gehen bei einem Fehler nicht verloren.
+  Object.assign(S, { riotId, platform, keyType, tryKey: key });
   button.disabled = true; button.textContent = "Wird angemeldet";
   try {
-    const { session, player } = await api("/login", { riotId, platform });
-    Object.assign(S, { session, mine: player.id, me: player.id, games: [], msg: "", badKey: false });
-    save(); await enter();
-    location.hash = "#bilanz"; runSync();
+    const { session, player } = await api("/login", { riotId, platform }, key);
+    if (player.id !== S.mine) Object.assign(S, { tl: {}, auto: null, live: null, liveKey: "", helper: false });
+    Object.assign(S, { session, key, keyAt: Date.now(), tryKey: "", mine: player.id, me: player.id, platform: player.platform, riotId: `${player.name}#${player.tag}`, games: [], msg: "", badKey: false });
+    save(); location.hash = "#bilanz"; await enter(); tick();
   } catch (x) { S.msg = x.message; draw(); }
 });
 $("search").addEventListener("input", drawGrid);
@@ -609,7 +736,7 @@ $("picker").addEventListener("click", (e) => { if (e.target === $("picker")) $("
 $("onlymine").addEventListener("change", (e) => { S.onlyMine = e.target.checked; S.pick = null; save(); draw(); });
 addEventListener("hashchange", () => { S.msg = ""; draw(); scrollTo(0, 0); $("title").focus({ preventScroll: true }); });
 try {
-  [champs, items, kits, base, config] = await Promise.all([get("data/champs.json"), get("data/items.json"), get("data/kits.json"), get("data/meta.json"),
+  [champs, items, kits, base, icons, config] = await Promise.all([get("data/champs.json"), get("data/items.json"), get("data/kits.json"), get("data/meta.json"), get("data/icons.json"),
     get("api/config").then((c) => (c.live ? c : { live: false })).catch(() => ({ live: false }))]);
 } catch (e) {
   $("boot").innerHTML = `<p>Die Seite konnte nicht geladen werden. Prüf deine Verbindung.</p><button class="main" id="again">Noch einmal versuchen</button>`;
@@ -620,4 +747,4 @@ $("boot").remove();
 lanes = mergeMeta(base, null);
 $("source").innerHTML = `Winrates und Builds: <a href="https://op.gg">OP.GG</a>, Patch ${esc(base.patch)}, Stand ${esc(base.date)}.${config.live ? " Der Server frischt sie laufend auf." : ""}`;
 draw();
-if (config.live) { loadLive().then(draw, () => {}); if (S.session) enter(); }
+if (config.live) { loadLive().then(draw, () => {}); if (S.session) enter(); checkBuild(); tick(); }

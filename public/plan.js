@@ -145,3 +145,29 @@ export function focus(games, tl = {}) {
   if (t.n >= 12 && t.wr < all.wr - 5) out.push(["Pause nach Losses", `Direkt nach einem Loss gewinnst du ${Math.round(t.wr)} %, insgesamt ${Math.round(all.wr)} %. Eine kurze Pause lohnt sich.`]);
   return out;
 }
+
+// Botlane als 2 gegen 2. Winrates kommen von OP.GG, die Tipps richten sich nach der Art des Supports.
+const SUPPORT = { engage: [12, 89, 111, 53, 412, 526, 497, 555, 32, 57, 80, 164, 78, 35, 60], peel: [201, 44, 223, 98, 3], enchanter: [16, 37, 40, 43, 117, 267, 350, 902, 147, 26, 888, 432, 235], poke: [63, 99, 101, 143, 161, 142, 910, 50, 25, 518, 22, 7, 517] };
+export const supportType = (id) => Object.keys(SUPPORT).find((k) => SUPPORT[k].includes(Number(id))) || null;
+const VERSUS = {
+  engage: "Enemy Support will engagen: Bleib hinter Minions gegen Hooks, steh nie beide in einer Linie und tradet, sobald der Engage-Skill down ist.",
+  peel: "Enemy Support schützt seinen ADC: Lange All-ins verpuffen. Kurze Trades und Druck auf die Wave bringen mehr.",
+  enchanter: "Enemy Support heilt oder shieldet: Poke allein reicht nicht. Sucht früh, am besten mit Level 2 oder 3, den All-in, bevor er skaliert.",
+  poke: "Enemy Support pokt: Bewegt euch seitlich, gebt lieber einzelne CS auf und engagt, wenn seine Skills down sind. Er ist meist sehr squishy.",
+};
+const TOGETHER = {
+  engage: "Euer Support engagt: Der ADC muss sofort folgen können, also vorher Wave und HP prüfen. Level 2 ist euer bester Moment.",
+  peel: "Euer Support peelt: Lasst den Gegner reinkommen und dreht den Fight dann um.",
+  enchanter: "Euer Support stärkt den ADC: Geht even aus der Lane, kurze Trades mit Shield oder Heal, danach skaliert ihr.",
+  poke: "Euer Support pokt: Haltet die Wave in der Mitte oder leicht vorn und nehmt HP raus, bevor ihr all-innt.",
+};
+export function duoPlan({ lane, me, mate, foe, foe2, champs, kits, pair, enemyPair }) {
+  const sup = lane === "UTILITY" ? me : mate, foeSup = lane === "UTILITY" ? foe : foe2, tips = [], facts = [];
+  const line = (who, x, a, b) => { if (a && b) facts.push(x.n ? `${who}: ${champs[a].name} und ${champs[b].name} gewinnen zusammen ${x.raw.toLocaleString("de-DE")}\u00a0% aus ${x.n.toLocaleString("de-DE")} Games (OP.GG).` : `${who}: Für ${champs[a].name} und ${champs[b].name} zusammen gibt es zu wenig Daten.`); };
+  line("Euer Duo", pair, me, mate); line("Enemy Duo", enemyPair, foe, foe2);
+  if (supportType(foeSup)) tips.push(VERSUS[supportType(foeSup)]);
+  if (supportType(sup)) tips.push(TOGETHER[supportType(sup)]);
+  for (const id of [foe, foe2]) { const k = id && keySpell(kits[id]); if (k) tips.push(`${champs[id].name}: Trackt ${k.key} (${k.name}), auf Rank 1 rund ${Math.round(k.cd)} Sekunden Cooldown.`); }
+  const open = [!mate && (lane === "UTILITY" ? "dein ADC" : "dein Support"), !foe2 && (lane === "UTILITY" ? "der Enemy ADC" : "der Enemy Support")].filter(Boolean);
+  return { facts, tips, open };
+}

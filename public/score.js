@@ -20,7 +20,7 @@ export function mergeMeta(base, live) {
     for (const [id, c] of Object.entries({ ...base?.lanes?.[lane], ...fresh[lane] })) {
       const vs = {};
       for (const [e, [wr, n]] of Object.entries(c.vs || {})) vs[e] = { n, w: (wr * n) / 100 };
-      lanes[lane][id] = { n: c.n, w: (c.wr * c.n) / 100, vs, build: { ...base?.lanes?.[lane]?.[id]?.build, ...c.build }, len: c.len };
+      lanes[lane][id] = { n: c.n, w: (c.wr * c.n) / 100, vs, build: { ...base?.lanes?.[lane]?.[id]?.build, ...c.build }, len: c.len, duo: c.duo || base?.lanes?.[lane]?.[id]?.duo };
     }
   }
   return lanes;
@@ -52,8 +52,29 @@ export function teamFit(c, allies) {
   return { points, notes };
 }
 
+// Wie gut passen ADC und Support zusammen? Echte Winrate des Duos gegen das, was beide einzeln erwarten lassen.
+const PARTNER = { BOTTOM: "UTILITY", UTILITY: "BOTTOM" };
+export function duo(lanes, lane, champ, mate) {
+  const other = PARTNER[lane];
+  if (!other || !mate) return { points: 0, n: 0, raw: null };
+  const [raw, n] = lanes[lane]?.[champ]?.duo?.[mate] || lanes[other]?.[mate]?.duo?.[champ] || [null, 0];
+  const expected = 50 + (laneWr(lanes, lane, champ) - 50) + (laneWr(lanes, other, mate) - 50);
+  return { points: n ? clamp(smooth((raw * n) / 100, n, expected, 500) - expected, -4, 4) : 0, n, raw };
+}
+
+// Was hat das Team schon, was fehlt? Einschätzung nach Champion-Kit, erst ab zwei bekannten Champions.
+export function teamNeeds(ids, champs, kits) {
+  const t = ids.filter((id) => champs[id]), has = (id, tag) => kits[id]?.s.some((s) => s[2]?.includes(tag));
+  if (t.length < 2) return [];
+  const is = { ap: (id) => champs[id].dmg === "AP" && !champs[id].front && champs[id].tags[0] !== "Support", ad: (id) => champs[id].dmg === "AD", front: (id) => Boolean(champs[id].front), cc: (id) => has(id, "CC"),
+    engage: (id) => has(id, "CC") && (champs[id].front || champs[id].tags.includes("Tank") || (has(id, "Mobility") && !champs[id].rng)), peel: (id) => champs[id].tags[0] === "Support" && (has(id, "Shield") || has(id, "Heal")) };
+  return [["ap", "Magic Damage", 1], ["ad", "Physical Damage", 1], ["front", "Frontline", 1], ["engage", "Engage", 1], ["cc", "CC", 2], ["peel", "Heal oder Shield", 1]]
+    .map(([key, label, min]) => ({ key, label, ok: t.filter(is[key]).length >= min, by: t.filter(is[key]), fits: is[key], soft: key === "peel" }));
+}
+
 // Ergebnis: geschätzte Winrate für dich in diesem Matchup, mit den Einzelteilen zum Nachvollziehen.
-export function estimate({ lanes, lane, champ, enemy, games = [], pool = [], allies = [], champs }) {
+export function estimate({ lanes, lane, champ, enemy, games = [], pool = [], allies = [], champs, mate = null }) {
+  const pair = duo(lanes, lane, champ, mate);
   const meta = matchup(lanes, lane, champ, enemy);
   const laneGames = games.filter((g) => g.lane === lane);
   const onChamp = tally(laneGames.filter((g) => g.champ === champ));
@@ -66,15 +87,15 @@ export function estimate({ lanes, lane, champ, enemy, games = [], pool = [], all
   const known = games.length > 0 || pool.length > 0;
   const practice = !known || pool.includes(champ) ? 0 : -4 * Math.exp(-onChamp.n / 6);
   const fit = teamFit(champs?.[champ], allies.map((a) => champs?.[a]).filter(Boolean));
-  const wr = clamp(meta.wr + form + vs + practice + fit.points, 25, 75);
+  const wr = clamp(meta.wr + form + vs + practice + fit.points + pair.points, 25, 75);
   return {
-    champ, wr, meta, onChamp, direct, fit,
-    parts: { meta: meta.wr - 50, form, vs, practice, team: fit.points },
+    champ, wr, meta, onChamp, direct, fit, pair,
+    parts: { meta: meta.wr - 50, form, vs, practice, team: fit.points, duo: pair.points },
     sure: enemy ? meta.n + direct.n * 30 : meta.n,
   };
 }
 
-export function rank({ lanes, lane, enemy, games = [], pool = [], blocked = [], allies = [], champs, onlyMine = false, minShare = 0.004 }) {
+export function rank({ lanes, lane, enemy, games = [], pool = [], blocked = [], allies = [], champs, mate = null, onlyMine = false, minShare = 0.004 }) {
   const table = lanes[lane] || {};
   const total = Object.values(table).reduce((s, c) => s + c.n, 0);
   const played = new Set(games.filter((g) => g.lane === lane).map((g) => g.champ));
@@ -82,7 +103,7 @@ export function rank({ lanes, lane, enemy, games = [], pool = [], blocked = [], 
   const ids = new Set([...mine, ...(onlyMine ? [] : Object.keys(table).map(Number).filter((id) => table[id].n >= total * minShare))]);
   const no = new Set([...blocked, enemy, ...allies]);
   return [...ids].filter((id) => !no.has(id) && champs[id])
-    .map((champ) => estimate({ lanes, lane, champ, enemy, games, pool, allies, champs }))
+    .map((champ) => estimate({ lanes, lane, champ, enemy, games, pool, allies, champs, mate }))
     .sort((a, b) => b.wr - a.wr);
 }
 

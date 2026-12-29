@@ -28,6 +28,16 @@ Winrates und Builds kommen über die offizielle Schnittstelle von [OP.GG](https:
 
 Der Tab „Spielplan“ (`public/plan.js`) zeigt je Matchup, wer die Lane gewinnt, dazu Phasen, Waves, Skills und Build. `public/jungle.js` enthält den typischen Weg des Enemy Junglers. `public/laning.js` wertet die Zeitverläufe der 40 neuesten eigenen Games im Browser aus: Gold und CS bei Minute 10 und 14, Ganks und Positionen des Junglers. Die Objective-Zeiten stehen fest im Code und müssen bei einer neuen Season geprüft werden.
 
+## Live-Daten
+
+Laufende Games erkennt die Seite einmal pro Minute über Riots Spectator-API. Die Champ Select zeigt Riot nur im League Client. Dafür gibt es unter Einstellungen `lanepick-live.cmd` für Windows (Quelltext: `public/helper.txt`). Der Helfer liest Champions, Rollen, Bans und Modus und schickt sie mit einem persönlichen Code an die Seite, keine Namen. Ein neuer Download macht den alten Code ungültig.
+
+Offene Seiten holen alle fünf Minuten neue Games, Gruppe und Winrates.
+
+## Notizen und Quiz
+
+Tipps zu Notizen (`public/notes.js`) und Quizfragen (`public/quiz.js`) entstehen im Browser aus Skill-Daten, Winrates und Faustregeln, ohne KI. Einschätzungen sind auf der Seite als solche markiert.
+
 ## Entwickeln
 
 ```bash
@@ -40,6 +50,8 @@ npm test
 Solange niemand angemeldet ist oder Spiele fehlen, zeigt die Seite Rammus. Danach kommen die Farbtöne vom meistgespielten Champion und der Hintergrund vom Champion mit der besten Winrate (ab 10 Spielen). In den Einstellungen oben rechts lässt sich beides fest wählen, die Wahl bleibt auf dem Gerät. Die Farben je Champion berechnet `scripts/colors.mjs` aus dem Bild, die Regeln stehen in `public/look.js`.
 
 ## Spaßmodi
+
+Arena-Empfehlungen (`scripts/build-arena.mjs`) beruhen auf Champion-Kit und Augment-Beschreibung von Community Dragon. Riot erlaubt keine Winrates für Augments und Arena-Items, deshalb zeigt die Seite dort keine.
 
 Bilanz, Winrates und Picks zählen nur Spiele auf der Kluft: Ranked Solo und Flex, Normal, Schnelles Spiel und Clash (`QUEUES` in `src/riot.js`). ARAM, Arena, URF und andere Modi werden gar nicht geladen. Der Tab „ARAM“ hat eigene Empfehlungen aus `public/data/aram.json`, gebaut von `scripts/build-aram.mjs` und erneuert mit `npm run data`. OP.GG gibt dort nur Augments ab Stufe 3 heraus. Für Arena gibt es über diese Schnittstelle keine Augment-Daten.
 

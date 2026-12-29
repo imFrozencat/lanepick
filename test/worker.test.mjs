@@ -76,6 +76,33 @@ test("der regelmäßige Lauf holt frische Winrates, Matchup-Rat wird gemerkt", a
   assert.equal((await api("/matchup?lane=X&champ=1&enemy=2")).status, 400);
 });
 
+test("Riot-ID mit unsichtbaren Zeichen, falscher Region und Key mit Drumherum", async () => {
+  const before = token;
+  for (const id of ["\u2066Kevin\u2069 #\u2066EUW\u2069", "Kevin ＃ EUW", "Kevin-EUW"]) assert.equal((await login(id)).body.player?.id, "euw1:kevin#euw", id);
+  assert.equal((await api("/login", { riotId: "Kevin#EUW", platform: "na1" })).body.player.platform, "euw1");
+  assert.equal((await login("Kevin#EUW", { key: ' "RGAPI-test" ' })).status, 200);
+  token = before;
+});
+
+test("Live: Helfer schreibt mit eigenem Code, gespeichert werden nur Champions und Rollen", async () => {
+  const { code } = (await api("/live/code", {})).body;
+  const push = (body, c = code) => fetch(new URL("/api/live/push", url), { method: "POST", headers: { "X-Live": c }, body: JSON.stringify(body) });
+  assert.equal((await api("/live")).body.live, null);
+  assert.equal((await push({ phase: "select" }, "falsch")).status, 401);
+  assert.equal((await push({ phase: "quatsch" })).status, 400);
+  assert.equal((await push({ phase: "select", mode: "CLASSIC", map: 11, me: { c: 103, l: "middle", name: "Geheim" }, allies: [{ n: "MonkeyKing", l: "TOP" }], foes: [{ c: 84, l: "" }, { c: 999999 }], bans: [1, 999999] })).status, 200);
+  assert.deepEqual((await api("/live")).body.live, { phase: "select", mode: "rift", me: { c: 103, l: "MIDDLE" }, allies: [{ c: 62, l: "TOP" }], foes: [{ c: 84, l: "" }, { c: 0, l: "" }], bans: [1] });
+  const next = (await api("/live/code", {})).body.code;
+  assert.equal((await push({ phase: "none" })).status, 401, "ein neuer Code macht den alten ungültig");
+  assert.equal((await push({ phase: "none" }, next)).status, 200);
+  assert.equal((await api("/game")).body.live, null);
+  const p = (id, teamId, c, s = 4) => ({ puuid: id, teamId, championId: c, spell1Id: 4, spell2Id: s, riotId: "Geheim#1" });
+  riot.state.game = { gameMode: "CLASSIC", mapId: 11, participants: [p("PUUID-MARA", 100, 266), p("PUUID-KEVIN", 100, 103), p("x", 200, 84), p("y", 200, 64, 11)], bannedChampions: [{ championId: -1 }] };
+  const { live } = (await api("/game")).body;
+  assert.ok(live.foes.some((f) => f.c === 64 && f.smite) && !JSON.stringify(live).includes("Geheim"));
+  riot.state.game = null;
+});
+
 test("Daten löschen betrifft nur den eigenen Account, Abmelden beendet die Sitzung", async () => {
   const mara = token;
   await login("Kevin#EUW");

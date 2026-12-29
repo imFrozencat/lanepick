@@ -65,6 +65,8 @@ export function mock({ limitAfter = Infinity } = {}) {
       if (who === "mara") return send(200, { puuid: "PUUID-MARA", gameName: "Mara", tagLine: "EUW" });
       return send(404, {});
     }
+    if (p.includes("/region/by-game/lol/")) return send(200, { game: "lol", region: "euw1" });
+    if (p.includes("/active-games/by-summoner/")) return state.game ? send(200, state.game) : send(404, {});
     if (p.includes("/summoners/by-puuid/")) return send(200, { profileIconId: 29, summonerLevel: 240 });
     if (p.includes("/entries/by-puuid/")) return send(200, [{ queueType: "RANKED_SOLO_5x5", tier: "GOLD", rank: "II", leaguePoints: 48, wins: 61, losses: 55 }]);
     if (p.endsWith("/ids")) {

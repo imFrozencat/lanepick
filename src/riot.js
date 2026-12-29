@@ -21,10 +21,15 @@ export class RiotError extends Error {
 export function riot(env, fetcher = fetch) {
   const call = async (host, path, raw = false) => {
     const base = env.RIOT_BASE || `https://${host}.api.riotgames.com`;
-    const r = await fetcher(base + path, { headers: { "X-Riot-Token": env.RIOT_API_KEY } });
-    if (r.ok) return raw ? r.body : r.json();
-    await r.body?.cancel();
-    throw new RiotError(r.status, Number(r.headers.get("Retry-After")) || 0);
+    // Kurze Aussetzer bei Riot (5xx, Verbindungsabbruch) werden zweimal wiederholt.
+    for (let turn = 0; ; turn++) {
+      const r = await fetcher(base + path, { headers: { "X-Riot-Token": env.RIOT_API_KEY } }).catch(() => null);
+      if (r?.ok) return raw ? r.body : r.json();
+      const wait = Number(r?.headers.get("Retry-After")) || 0;
+      await r?.body?.cancel();
+      if (turn < 2 && (!r || r.status >= 500)) { await new Promise((ok) => setTimeout(ok, 300 * (turn + 1))); continue; }
+      throw new RiotError(r?.status || 503, wait);
+    }
   };
   const enc = encodeURIComponent;
   const region = (p) => PLATFORMS[p];
@@ -32,6 +37,9 @@ export function riot(env, fetcher = fetch) {
     // account-v1 läuft nicht auf dem SEA-Cluster
     account: (p, name, tag) =>
       call(region(p) === "sea" ? "asia" : region(p), `/riot/account/v1/accounts/by-riot-id/${enc(name)}/${enc(tag)}`),
+    // Auf welchem Server spielt der Account? Damit ist eine falsch gewählte Region kein Problem.
+    home: (p, puuid) => call(region(p) === "sea" ? "asia" : region(p), `/riot/account/v1/region/by-game/lol/by-puuid/${enc(puuid)}`),
+    live: (p, puuid) => call(p, `/lol/spectator/v5/active-games/by-summoner/${enc(puuid)}`),
     summoner: (p, puuid) => call(p, `/lol/summoner/v4/summoners/by-puuid/${enc(puuid)}`),
     leagues: (p, puuid) => call(p, `/lol/league/v4/entries/by-puuid/${enc(puuid)}`),
     matchIds: (p, puuid, { queue, start = 0, count = 100 }) =>

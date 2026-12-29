@@ -23,13 +23,18 @@
 <noscript><p class="note">Lanepick braucht JavaScript. Bitte schalte es für diese Seite ein.</p></noscript>
 
 <div class="app" id="app" hidden>
+  <nav class="glass" aria-label="Bereiche">
+    <a href="#draft">Draft</a><a href="#spielplan">Spielplan</a><a href="#bilanz">Bilanz</a><a href="#gruppe">Gruppe</a><a href="#training">Training</a><a href="#aram">ARAM</a><a href="#arena">Arena</a>
+  </nav>
   <div class="rail glass" id="lanes" role="group" aria-label="Deine Lane"></div>
   <main class="panel glass">
     <header class="top">
       <div><h1 id="title" tabindex="-1"></h1><p id="sub"></p></div>
       <div id="topact"></div>
+      <a id="livepill" href="#einstellungen" hidden></a>
       <a id="account" href="#einstellungen"></a>
     </header>
+    <div id="update" class="note" role="status" hidden><span>Es gibt eine neue Version von Lanepick.</span><button class="main" id="reload">Jetzt laden</button></div>
     <div id="v-draft" class="split">
       <aside>
         <section class="foe" id="foe" aria-label="Gegner"></section>
@@ -40,6 +45,7 @@
       <div class="main-col">
         <ol id="ranking" class="cards"></ol>
         <button id="more">Mehr anzeigen</button>
+        <section id="needs" class="box"></section>
         <section id="detail" aria-live="polite"></section>
       </div>
     </div>
@@ -48,16 +54,14 @@
     <div id="v-gruppe" hidden></div>
     <div id="v-training" class="split" hidden></div>
     <div id="v-aram" class="split" hidden></div>
+    <div id="v-arena" class="split" hidden></div>
     <div id="v-einstellungen" hidden></div>
     <footer>
       <p id="source"></p>
-      <details><summary>Datenschutz</summary><p>Mit der Anmeldung speichert der Server deine Riot-ID, deinen Rang und die Werte deiner Games. Alle, die hier angemeldet sind, sehen sie im Bereich Gruppe. Dein API-Key bleibt in deinem Browser, der Server nutzt ihn nur für die Abfrage bei Riot. Es gibt keine Werbung und kein Tracking. Große Bilder lädt dein Browser direkt von Riot, dabei sieht Riot deine IP-Adresse. Unter Einstellungen kannst du deine Daten löschen.</p></details>
+      <details><summary>Datenschutz</summary><p>Mit der Anmeldung speichert der Server deine Riot-ID, deinen Rang und die Werte deiner Games. Alle, die hier angemeldet sind, sehen sie im Bereich Gruppe. Dein API-Key bleibt in deinem Browser, der Server nutzt ihn nur für die Abfrage bei Riot. Es gibt keine Werbung und kein Tracking. Große Bilder lädt dein Browser direkt von Riot, dabei sieht Riot deine IP-Adresse. Nutzt du den Live-Helfer, speichert der Server die Champions deiner letzten Champ Select oder deines laufenden Games, ohne Namen. Notizen und Einstellungen bleiben in deinem Browser. Unter Gruppe kannst du deine Daten löschen.</p></details>
       <p>Lanepick isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
     </footer>
   </main>
-  <nav class="glass" aria-label="Bereiche">
-    <a href="#draft">Draft</a><a href="#spielplan">Spielplan</a><a href="#bilanz">Bilanz</a><a href="#gruppe">Gruppe</a><a href="#training">Training</a><a href="#aram">ARAM</a>
-  </nav>
 </div>
 <main id="v-anmeldung" hidden></main>
 

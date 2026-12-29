@@ -11,7 +11,7 @@ export function kind(c) {
 }
 
 const SHOES = { AP: [3111, "weniger Magic Damage und kürzerer CC"], AD: [3047, "weniger Schaden durch Auto-Attacks, dazu Armor"] };
-const RULES = {
+export const RULES = {
   AP: {
     mage: [[3102, "Spell Shield blockt den Engage"], [3157, "Stasis gegen den Burst"]],
     adc: [[3156, "Shield gegen Magic Burst"], [3091, "MR und Tenacity"]],

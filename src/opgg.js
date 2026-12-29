@@ -88,3 +88,12 @@ export function readAdvice(d, me) {
   return { ...readBuild(d), tip: d.opponent_champion_tip || "", style: STYLE[String(d.recommended_play_style).toLowerCase()] || "",
     lane: side(d.lane_advantage_champion, me), solo: side(d.lane_solo_kill_advantage_champion, me) };
 }
+
+// Winrates mit den häufigsten Partnern auf der Botlane: { Partner-ID: [Winrate, Spiele] }
+export async function duos(lane, me, opt) {
+  const other = { BOTTOM: "UTILITY", UTILITY: "BOTTOM" }[lane];
+  if (!other) return undefined;
+  const { synergies } = decode(await opgg("lol_get_champion_synergies", { champion: me, my_position: POSITION[lane], synergy_position: POSITION[other], lang: "en_US",
+    desired_output_fields: ["data.synergies[].{synergy_champion_id,play,win}"] }, opt)).data;
+  return Object.fromEntries((synergies || []).filter((s) => s.play >= 100).map((s) => [s.synergy_champion_id, [+((100 * s.win) / s.play).toFixed(1), s.play]]));
+}
