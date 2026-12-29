@@ -1,0 +1,70 @@
+// Zugriff auf die Riot-API und Umwandlung der Spieldaten.
+
+export const PLATFORMS = {
+  euw1: "europe", eun1: "europe", tr1: "europe", ru: "europe", me1: "europe",
+  na1: "americas", br1: "americas", la1: "americas", la2: "americas",
+  kr: "asia", jp1: "asia",
+  oc1: "sea", sg2: "sea", tw2: "sea", vn2: "sea",
+};
+export const LANES = ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"];
+// Ranked Solo, Ranked Flex, Normal Draft, Swiftplay/Quickplay, Clash
+export const QUEUES = [420, 440, 400, 480, 490, 700];
+
+export class RiotError extends Error {
+  constructor(status, retryAfter = 0) {
+    super("Riot API " + status);
+    this.status = status;
+    this.retryAfter = retryAfter;
+  }
+}
+
+export function riot(env, fetcher = fetch) {
+  const call = async (host, path) => {
+    const base = env.RIOT_BASE || `https://${host}.api.riotgames.com`;
+    const r = await fetcher(base + path, { headers: { "X-Riot-Token": env.RIOT_API_KEY } });
+    if (r.ok) return r.json();
+    await r.body?.cancel();
+    throw new RiotError(r.status, Number(r.headers.get("Retry-After")) || 0);
+  };
+  const enc = encodeURIComponent;
+  const region = (p) => PLATFORMS[p];
+  return {
+    // account-v1 läuft nicht auf dem SEA-Cluster
+    account: (p, name, tag) =>
+      call(region(p) === "sea" ? "asia" : region(p), `/riot/account/v1/accounts/by-riot-id/${enc(name)}/${enc(tag)}`),
+    summoner: (p, puuid) => call(p, `/lol/summoner/v4/summoners/by-puuid/${enc(puuid)}`),
+    leagues: (p, puuid) => call(p, `/lol/league/v4/entries/by-puuid/${enc(puuid)}`),
+    matchIds: (p, puuid, { queue, start = 0, count = 100 }) =>
+      call(region(p), `/lol/match/v5/matches/by-puuid/${enc(puuid)}/ids?queue=${queue}&start=${start}&count=${count}`),
+    match: (p, id) => call(region(p), `/lol/match/v5/matches/${enc(id)}`),
+  };
+}
+
+// "16.24.735.1" (Client) entspricht Patch 26.24
+export function patchOf(version) {
+  const [major, minor] = String(version || "").split(".").map(Number);
+  if (!Number.isInteger(major) || !Number.isInteger(minor)) return "";
+  return `${major >= 15 && major < 25 ? major + 10 : major}.${String(minor).padStart(2, "0")}`;
+}
+
+// Ein Spiel -> eine Zeile je Spieler mit direktem Lane-Gegner. null = nicht wertbar (Remake, andere Karte).
+export function parseMatch(m) {
+  const i = m?.info;
+  if (!i || !QUEUES.includes(i.queueId) || !Array.isArray(i.participants)) return null;
+  if (i.gameDuration < 300 || i.participants.some((p) => p.gameEndedInEarlySurrender)) return null;
+  const cs = (p) => (p.totalMinionsKilled || 0) + (p.neutralMinionsKilled || 0);
+  const rows = [];
+  for (const p of i.participants) {
+    if (!LANES.includes(p.teamPosition)) continue;
+    const foes = i.participants.filter((q) => q.teamId !== p.teamId && q.teamPosition === p.teamPosition);
+    if (foes.length !== 1) continue;
+    const e = foes[0];
+    rows.push({
+      puuid: p.puuid, lane: p.teamPosition, champ: p.championId, enemy: e.championId, win: p.win ? 1 : 0,
+      k: p.kills | 0, d: p.deaths | 0, a: p.assists | 0,
+      csd: cs(p) - cs(e), gd: (p.goldEarned | 0) - (e.goldEarned | 0),
+      items: [p.item0, p.item1, p.item2, p.item3, p.item4, p.item5].filter(Boolean),
+    });
+  }
+  return { id: m.metadata.matchId, ts: i.gameStartTimestamp || i.gameCreation, patch: patchOf(i.gameVersion), queue: i.queueId, rows };
+}

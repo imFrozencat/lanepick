@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lanepick</title>
+<meta name="claude:search" content="Draft-Helfer für League of Legends auf Deutsch. Man wählt Lane und gegnerischen Champion und bekommt eine Rangliste passender Konterpicks mit Winrates, Items und Runen, dazu die eigene Bilanz, eine Gruppenansicht und ein Konter-Quiz. Zweigeteilte Versus-Bühne in Petrol und Rot. Auch: Counterpick-Tool, Champ-Select-Hilfe, Matchup-Rechner.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="#draft">Lanepick</a>
+  <nav aria-label="Bereiche">
+    <a href="#draft">Draft</a><a href="#bilanz">Bilanz</a><a href="#gruppe">Gruppe</a><a href="#training">Training</a>
+  </nav>
+</header>
+
+<main id="v-draft">
+  <div class="lanes" id="lanes" role="group" aria-label="Deine Lane"></div>
+  <section class="stage" aria-label="Matchup">
+    <div class="side you" id="you"></div>
+    <div class="side foe" id="foe"></div>
+  </section>
+  <section class="slots" id="slots" aria-label="Weitere Picks und Bans"></section>
+  <div class="board">
+    <section>
+      <div class="listhead">
+        <h2 id="listtitle">Beste Picks</h2>
+        <label class="check"><input type="checkbox" id="onlymine"><span>Nur meine Champions</span></label>
+      </div>
+      <ol id="ranking"></ol>
+      <button class="ghost" id="more">Mehr anzeigen</button>
+      <button class="ghost" data-pick="pool">Champion-Pool bearbeiten</button>
+    </section>
+    <section id="detail" aria-live="polite"></section>
+  </div>
+</main>
+
+<main id="v-bilanz" class="page" hidden></main>
+<main id="v-gruppe" class="page" hidden></main>
+<main id="v-training" class="page" hidden></main>
+
+<footer>
+  <p id="source"></p>
+  <p>Lanepick isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
+</footer>
+
+<dialog id="picker" aria-labelledby="pickertitle">
+  <div class="pickerhead">
+    <h2 id="pickertitle">Champion wählen</h2>
+    <button class="ghost" id="pickerclose">Fertig</button>
+    <input id="search" type="search" placeholder="Champion suchen" aria-label="Champion suchen" autocomplete="off">
+  </div>
+  <div id="grid"></div>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
