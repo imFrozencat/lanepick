@@ -8,15 +8,20 @@ const SCHEMA = [
      level INTEGER, tier TEXT, division TEXT, lp INTEGER, wins INTEGER, losses INTEGER, depth INTEGER DEFAULT 0, updated INTEGER)`,
   `CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, player TEXT, puuid TEXT, ts INTEGER) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS games (player TEXT, match TEXT, ts INTEGER, patch TEXT, queue INTEGER, lane TEXT, champ INTEGER,
-     enemy INTEGER, win INTEGER, k INTEGER, d INTEGER, a INTEGER, csd INTEGER, gd INTEGER, items TEXT, PRIMARY KEY (player, match)) WITHOUT ROWID`,
+     enemy INTEGER, win INTEGER, k INTEGER, d INTEGER, a INTEGER, csd INTEGER, gd INTEGER, items TEXT, extra TEXT, PRIMARY KEY (player, match)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS todo (player TEXT, match TEXT, PRIMARY KEY (player, match)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS skipped (player TEXT, match TEXT, PRIMARY KEY (player, match)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS online (lane TEXT, champ INTEGER, ts INTEGER, patch TEXT, data TEXT, PRIMARY KEY (lane, champ)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS advice (key TEXT PRIMARY KEY, ts INTEGER, data TEXT) WITHOUT ROWID`,
 ];
 
+// Datenbanken von vor der Laning-Auswertung bekommen die Spalte nachträglich.
+async function upgrade(env) {
+  const { results } = await env.DB.prepare("SELECT name FROM pragma_table_info('games')").all();
+  if (!results.some((c) => c.name === "extra")) await env.DB.prepare("ALTER TABLE games ADD COLUMN extra TEXT").run();
+}
 let ready;
-const init = (env) => (ready ??= env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s))).catch((e) => { ready = null; throw e; }));
+const init = (env) => (ready ??= env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s))).then(() => upgrade(env)).catch((e) => { ready = null; throw e; }));
 
 class Fail extends Error {
   constructor(status, code, message, extra = {}) { super(message); Object.assign(this, { status, code, extra }); }
@@ -44,7 +49,8 @@ export default {
     const url = new URL(req.url);
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
     try {
-      return json(await route(req, env, url));
+      const out = await route(req, env, url);
+      return out instanceof Response ? out : json(out);
     } catch (e) {
       if (e instanceof Fail) return json({ error: e.code, message: e.message, ...e.extra }, e.status);
       if (e instanceof RiotError) return json(...riotProblem(e));
@@ -76,6 +82,7 @@ async function route(req, env, url) {
   const me = await session(env, req);
   if (req.method === "GET" && path === "/group") return { players: await group(env) };
   if (req.method === "GET" && path === "/matchup") return matchup(env, url.searchParams);
+  if (req.method === "GET" && path === "/timeline") return timeline(env, withKey(env, req), me, url.searchParams.get("match"));
   if (req.method === "GET" && path === "/games") return { games: await gamesOf(env, url.searchParams.get("player")) };
   if (req.method === "POST") {
     if (path === "/scan") return scan(env, withKey(env, req), me, await req.json().catch(() => ({})));
@@ -132,7 +139,7 @@ async function scan(env, api, me, { older }) {
   const ids = [...new Set(lists.flat())];
   await env.DB.prepare(
     `INSERT OR IGNORE INTO todo (player, match) SELECT ?1, value FROM json_each(?2)
-     WHERE value NOT IN (SELECT match FROM games WHERE player = ?1) AND value NOT IN (SELECT match FROM skipped WHERE player = ?1)`)
+     WHERE value NOT IN (SELECT match FROM games WHERE player = ?1 AND extra IS NOT NULL) AND value NOT IN (SELECT match FROM skipped WHERE player = ?1)`)
     .bind(me.player, JSON.stringify(ids)).run();
   if (older) await env.DB.prepare("UPDATE players SET depth = ? WHERE id = ?").bind(start, me.player).run();
   return { found: ids.length, left: await todoCount(env, me.player), end: ids.length === 0 };
@@ -149,14 +156,14 @@ async function sync(env, api, me) {
   answers.forEach((a, i) => {
     if (a.status === "rejected" && !(a.reason instanceof RiotError && a.reason.status === 404)) return void (blocked = a.reason);
     const m = a.status === "fulfilled" ? parseMatch(a.value) : null, r = m?.rows.find((x) => x.puuid === me.puuid);
-    if (r) games.push([me.player, ids[i], m.ts, m.patch, m.queue, r.lane, r.champ, r.enemy, r.win, r.k, r.d, r.a, r.csd, r.gd, r.items.join(",")]);
+    if (r) games.push([me.player, ids[i], m.ts, m.patch, m.queue, r.lane, r.champ, r.enemy, r.win, r.k, r.d, r.a, r.csd, r.gd, r.items.join(","), JSON.stringify(r.extra)]);
     else useless.push([me.player, ids[i]]);
   });
   const stored = games.length + useless.length;
   if (blocked && (!stored || !(blocked instanceof RiotError))) throw blocked;
   const cols = (n) => Array.from({ length: n }, (_, i) => `json_extract(value, '$[${i}]')`).join(", ");
   await env.DB.batch([
-    env.DB.prepare(`INSERT OR REPLACE INTO games SELECT ${cols(15)} FROM json_each(?)`).bind(JSON.stringify(games)),
+    env.DB.prepare(`INSERT OR REPLACE INTO games SELECT ${cols(16)} FROM json_each(?)`).bind(JSON.stringify(games)),
     env.DB.prepare(`INSERT OR IGNORE INTO skipped SELECT ${cols(2)} FROM json_each(?)`).bind(JSON.stringify(useless)),
     env.DB.prepare("DELETE FROM todo WHERE player = ? AND match IN (SELECT value FROM json_each(?))").bind(me.player, JSON.stringify([...games, ...useless].map((g) => g[1]))),
   ]);
@@ -166,8 +173,8 @@ async function sync(env, api, me) {
 async function gamesOf(env, id) {
   const p = await playerRow(env, id);
   const { results } = await env.DB.prepare(
-    "SELECT match, ts, patch, queue, lane, champ, enemy, win, k, d, a, csd, gd, items FROM games WHERE player = ? ORDER BY ts DESC").bind(p.id).all();
-  return results.map((g) => ({ ...g, items: g.items ? g.items.split(",").map(Number) : [] }));
+    "SELECT match, ts, patch, queue, lane, champ, enemy, win, k, d, a, csd, gd, items, extra FROM games WHERE player = ? ORDER BY ts DESC").bind(p.id).all();
+  return results.map(({ extra, ...g }) => ({ ...g, items: g.items ? g.items.split(",").map(Number) : [], x: extra ? JSON.parse(extra) : null }));
 }
 
 async function online(env) {
@@ -175,15 +182,22 @@ async function online(env) {
   return { rows: results.map((r) => ({ ...r, data: JSON.parse(r.data) })) };
 }
 
+// Zeitverlauf eines eigenen Spiels. Wird nur durchgereicht, nicht gespeichert.
+async function timeline(env, api, me, match) {
+  const own = await env.DB.prepare("SELECT 1 FROM games WHERE player = ? AND match = ?").bind(me.player, String(match || "")).first();
+  if (!own) throw new Fail(404, "match", "Dieses Spiel gehört nicht zu deinem Account.");
+  return new Response(await api.timeline(me.platform, match), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+}
+
 // Items, Runen und Tipp für genau ein Matchup, einen Tag lang gemerkt.
 async function matchup(env, q) {
   const lane = q.get("lane"), me = champs[q.get("champ")], foe = champs[q.get("enemy")];
   if (!LANES.includes(lane) || !me || !foe) throw new Fail(400, "matchup", "Dieses Matchup kenne ich nicht.");
-  const key = `${lane}:${me.op}:${foe.op}`;
+  const key = `2:${lane}:${me.op}:${foe.op}`;
   const old = await env.DB.prepare("SELECT ts, data FROM advice WHERE key = ?").bind(key).first();
   if (old && Date.now() - old.ts < 864e5) return JSON.parse(old.data);
   try {
-    const data = readAdvice(await guide(lane, me.op, foe.op, { url: env.OPGG_URL }));
+    const data = readAdvice(await guide(lane, me.op, foe.op, { url: env.OPGG_URL }), me.op);
     await env.DB.prepare("INSERT OR REPLACE INTO advice VALUES (?,?,?)").bind(key, Date.now(), JSON.stringify(data)).run();
     return data;
   } catch (e) {

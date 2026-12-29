@@ -10,32 +10,32 @@ export function kind(c) {
   return t[0] === "Assassin" ? "assassin" : "fighter";
 }
 
-const SHOES = { AP: [3111, "weniger magischer Schaden und kürzere Kontrolle"], AD: [3047, "dämpfen Autoattacks und geben Rüstung"] };
+const SHOES = { AP: [3111, "weniger Magic Damage und kürzerer CC"], AD: [3047, "weniger Schaden durch Auto-Attacks, dazu Armor"] };
 const RULES = {
   AP: {
-    mage: [[3102, "Zauberschild blockt den Einstieg"], [3157, "Stasis lässt den Burst ins Leere laufen"]],
-    adc: [[3156, "Schild gegen magischen Burst"], [3091, "Magieresistenz und Zähigkeit"]],
-    assassin: [[3156, "Schild gegen magischen Burst"], [3814, "Zauberschild blockt den Einstieg"]],
-    fighter: [[3156, "Schild gegen magischen Burst"], [3065, "Magieresistenz und stärkere Heilung"], [4401, "Magieresistenz gegen Dauerschaden"]],
-    tank: [[2504, "Schild gegen magischen Schaden"], [4401, "Magieresistenz gegen Dauerschaden"]],
-    support: [[3190, "Schild fürs ganze Team"], [3222, "löst Kontrolle vom Mitspieler"]],
+    mage: [[3102, "Spell Shield blockt den Engage"], [3157, "Stasis gegen den Burst"]],
+    adc: [[3156, "Shield gegen Magic Burst"], [3091, "MR und Tenacity"]],
+    assassin: [[3156, "Shield gegen Magic Burst"], [3814, "Spell Shield blockt den Engage"]],
+    fighter: [[3156, "Shield gegen Magic Burst"], [3065, "MR und mehr Heal"], [4401, "MR gegen DPS"]],
+    tank: [[2504, "Shield gegen Magic Damage"], [4401, "MR gegen DPS"]],
+    support: [[3190, "Shield fürs ganze Team"], [3222, "cleanst CC vom Mitspieler"]],
   },
   AD: {
-    mage: [[3157, "Rüstung und Stasis gegen den All-in"]],
-    adc: [[3026, "Rüstung und zweites Leben"]],
-    assassin: [[6333, "verzögert eingehenden Schaden"], [3026, "Rüstung und zweites Leben"]],
-    fighter: [[6333, "verzögert eingehenden Schaden"], [3053, "Schild im All-in"], [3143, "gegen Autoattacks und kritische Treffer"]],
-    tank: [[3143, "gegen Autoattacks und kritische Treffer"], [3110, "senkt das Angriffstempo"], [3075, "wirft Schaden zurück"]],
-    support: [[3190, "Schild fürs ganze Team"], [3110, "senkt das Angriffstempo"]],
+    mage: [[3157, "Armor und Stasis gegen den All-in"]],
+    adc: [[3026, "Armor und zweites Leben"]],
+    assassin: [[6333, "verzögert Schaden"], [3026, "Armor und zweites Leben"]],
+    fighter: [[6333, "verzögert Schaden"], [3053, "Shield im All-in"], [3143, "gegen Auto-Attacks und Crit"]],
+    tank: [[3143, "gegen Auto-Attacks und Crit"], [3110, "senkt Attack Speed"], [3075, "reflektiert Schaden"]],
+    support: [[3190, "Shield fürs ganze Team"], [3110, "senkt Attack Speed"]],
   },
   heal: {
-    mage: [[3165, "Antiheilung"]], adc: [[3033, "Antiheilung und Durchdringung"]], assassin: [[6609, "Antiheilung"], [3033, "Antiheilung"]],
-    fighter: [[6609, "Antiheilung"]], tank: [[3075, "Antiheilung"]], support: [[3165, "Antiheilung"], [3916, "Antiheilung, günstig"]],
+    mage: [[3165, "Anti-Heal"]], adc: [[3033, "Anti-Heal und Armor Pen"]], assassin: [[6609, "Anti-Heal"], [3033, "Anti-Heal"]],
+    fighter: [[6609, "Anti-Heal"]], tank: [[3075, "Anti-Heal"]], support: [[3165, "Anti-Heal"], [3916, "Anti-Heal, günstig"]],
   },
   front: {
-    mage: [[6653, "Prozentschaden gegen viel Leben"], [3135, "ignoriert Magieresistenz"]], adc: [[3036, "ignoriert Rüstung"], [3153, "Schaden nach aktuellem Leben"]],
-    assassin: [[6694, "ignoriert Rüstung"]], fighter: [[3071, "baut Rüstung ab"], [3153, "Schaden nach aktuellem Leben"]],
-    tank: [[3068, "Dauerschaden im Nahkampf"]], support: [],
+    mage: [[6653, "%-Schaden gegen viel HP"], [3135, "Magic Pen"]], adc: [[3036, "Armor Pen"], [3153, "%-Schaden auf aktuelle HP"]],
+    assassin: [[6694, "Armor Pen"]], fighter: [[3071, "Armor Shred"], [3153, "%-Schaden auf aktuelle HP"]],
+    tank: [[3068, "DPS im Nahkampf"]], support: [],
   },
 };
 
@@ -50,14 +50,14 @@ export function adapt(me, enemy, team, items, build) {
   if (enemy) {
     const side = enemy.dmg === "AP" ? "AP" : "AD";
     if (k !== "support" || side === "AP") add([SHOES[side]], enemy.name, 1);
-    if (enemy.heal) add(RULES.heal[k], enemy.name + " heilt viel", 1);
-    if (enemy.front) add(RULES.front[k], enemy.name + " ist zäh", 1);
-    add(RULES[side][k], enemy.name + (side === "AP" ? " macht magischen Schaden" : " macht physischen Schaden"));
+    if (enemy.heal) add(RULES.heal[k], enemy.name + " hat viel Heal", 1);
+    if (enemy.front) add(RULES.front[k], enemy.name + " ist tanky", 1);
+    add(RULES[side][k], enemy.name + (side === "AP" ? " macht Magic Damage" : " macht Physical Damage"));
   }
   const rest = team.filter((c) => c !== enemy);
   const heal = rest.filter((c) => c.heal), front = rest.filter((c) => c.front);
-  if (heal.length) add(RULES.heal[k], heal.map((c) => c.name).join(", ") + " im Gegnerteam", 1);
-  if (front.length >= 2) add(RULES.front[k], "mehrere zähe Gegner", 1);
+  if (heal.length) add(RULES.heal[k], heal.map((c) => c.name).join(", ") + " im Enemy Team", 1);
+  if (front.length >= 2) add(RULES.front[k], "mehrere tanky Gegner", 1);
   return out;
 }
 

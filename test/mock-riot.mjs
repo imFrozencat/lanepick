@@ -9,11 +9,11 @@ export function match(n) {
   const r = rnd(n * 7919), pick = (a) => a[Math.floor(r() * a.length)];
   const blueWins = r() < 0.5;
   const participants = [];
-  for (const lane of LANES) {
+  for (const [n0, lane] of LANES.entries()) {
     const a = pick(POOL[lane]), b = pick(POOL[lane].filter((x) => x !== a));
     for (const [side, champ] of [[100, a], [200, b]]) {
       const me = side === 100 && lane === "MIDDLE";
-      participants.push({
+      participants.push({ participantId: n0 + (side === 100 ? 1 : 6), challenges: { laningPhaseGoldExpAdvantage: Math.round(r()), laneMinionsFirst10Minutes: 60 + Math.floor(r() * 25), soloKills: Math.floor(r() * 3), killParticipation: r(), teamDamagePercentage: 0.2, visionScorePerMinute: 0.9, controlWardsPlaced: Math.floor(r() * 2) },
         puuid: me ? "PUUID-KEVIN" : side === 100 && lane === "TOP" ? "PUUID-MARA" : `P-${n}-${side}-${lane}`,
         teamId: side, teamPosition: lane, championId: champ, win: (side === 100) === blueWins,
         kills: Math.floor(r() * 12), deaths: Math.floor(r() * 9), assists: Math.floor(r() * 12),
@@ -28,6 +28,16 @@ export function match(n) {
   };
 }
 
+export function timeline(n) {
+  const r = rnd(n * 104729), frames = [], lead = (r() - 0.5) * 160;
+  for (let i = 0; i <= 30; i++) {
+    const at = i < 3 ? [11000, 7200] : i < 5 ? [6000, 9800] : [r() * 14000, r() * 14000], participantFrames = {};
+    for (let p = 1; p <= 10; p++) participantFrames[p] = { totalGold: Math.round(500 + i * (380 + (p === 3 ? lead : 0))), xp: i * 450, minionsKilled: i * (p === 3 ? 7 : 6), jungleMinionsKilled: 0, position: p === 7 ? { x: at[0], y: at[1] } : { x: 7000, y: 7000 } };
+    frames.push({ participantFrames, events: i === 4 && r() < 0.5 ? [{ type: "CHAMPION_KILL", timestamp: 250000, killerId: 8, victimId: 3, assistingParticipantIds: r() < 0.7 ? [7] : [] }] : [] });
+  }
+  return { info: { frames } };
+}
+
 export function mock({ limitAfter = Infinity } = {}) {
   const state = { calls: 0, matchCalls: 0, limitAfter, keyChanged: false };
   const server = http.createServer((q, s) => {
@@ -40,7 +50,7 @@ export function mock({ limitAfter = Infinity } = {}) {
         const item = (ids) => [{ ids, play: 10 }];
         const text = name === "lol_get_champion_analysis" ? 'class X: data\nclass Data: core_items,boots\nclass Items: ids,play\n\nX(Data(Items([3118,4645],10),Items([3020],9)))'
           : JSON.stringify({ data: { summary: { positions: [{ name: a.position.toUpperCase(), stats: { win_rate: 0.52, play: 5000 } }] }, trends: { win: [{ version: "16.24" }] }, counters: [{ champion_id: 84, play: 1000, win: 550 }],
-            core_items: item([3118, 3157]), boots: item([3111]), recommended_play_style: "defensive" } });
+            core_items: item([3118, 3157]), boots: item([3111]), recommended_play_style: "defensive", lane_advantage_champion: "Akali", lane_solo_kill_advantage_champion: "EVEN" } });
         send(200, { result: { content: [{ text }] } });
       });
       return;
@@ -64,6 +74,7 @@ export function mock({ limitAfter = Infinity } = {}) {
       const top = p.includes("/L") ? 5000 + Number(p.match(/\/L(\d)/)[1]) * 100 : 1060;
       return send(200, Array.from({ length: Math.min(count, 60) }, (_, i) => "EUW1_" + (top - i)));
     }
+    if ((m = p.match(/matches\/EUW1_(\d+)\/timeline$/))) return send(200, timeline(Number(m[1])));
     if ((m = p.match(/matches\/EUW1_(\d+)$/))) { state.matchCalls++; return send(200, match(Number(m[1]))); }
     send(404, {});
   });

@@ -2,91 +2,146 @@
 // Zeiten gelten für Normal und Ranked in Season 2026, nicht für Swiftplay.
 import { kind } from "./items.js";
 import { tally } from "./score.js";
+import { laneStats, laneResult } from "./laning.js";
 
-const LENGTHS = ["unter 25", "25 bis 30", "30 bis 35", "35 bis 40", "über 40"];
+const LENGTHS = ["unter 25", "25 bis 30", "30 bis 35", "35 bis 40", "über 40"], KEYS = "QWER";
 export const curve = (me, foe) => LENGTHS.map((label, i) => ({ label, me: me?.len?.[i] ?? null, foe: foe?.len?.[i] ?? null }));
 
-export function stance(wr, me, foe) {
+// Wer gewinnt was? Lane und Solo Kill kommen von OP.GG, sonst wird aus der frühen Winrate geschätzt.
+export function stance(wr, me, foe, advice) {
   const early = (me?.len?.[0] ?? 50) - (foe?.len?.[0] ?? 50), late = (me?.len?.[4] ?? 50) - (foe?.len?.[4] ?? 50);
+  const guess = early > 2 ? "me" : early < -2 ? "foe" : "even", lane = advice?.lane || guess;
   const lead = wr >= 51.5 ? "Du bist im Vorteil" : wr <= 48.5 ? "Du bist im Nachteil" : "Offenes Matchup";
-  const time = early - late > 2 ? "Dein Fenster ist früh: Such den Vorteil in der Lane und beende das Spiel, bevor es lang wird."
-    : late - early > 2 ? "Die Zeit spielt für dich: Bleib in der Lane auf Augenhöhe und nimm lange Spiele an."
+  const time = early - late > 2 ? "Dein Fenster ist early: Hol dir in der Lane einen Lead und beende das Game, bevor es lang wird."
+    : late - early > 2 ? "Du outscalest: Geh even aus der Lane und nimm lange Games an."
     : "Beide sind ähnlich schnell stark: Es entscheidet, wer die Lane sauberer spielt.";
-  return { lead, time, early, late, mode: wr >= 51.5 ? "push" : wr <= 48.5 ? "hold" : "even" };
+  return { lead, time, early, late, lane, solo: advice?.solo || null, sure: Boolean(advice?.lane), mode: lane === "me" ? "push" : lane === "foe" ? "hold" : "even" };
 }
+
+const cd = (s) => Number(String(s?.[1]).split("/")[0]) || 0;
+const label = (s, i) => `${KEYS[i]} (${s[0]})`;
+// Der wichtigste Skill ohne R: Escape, CC oder Schutz mit dem längsten Cooldown.
+export function keySpell(kit) {
+  const list = (kit?.s || []).slice(0, 3).map((s, i) => ({ s, i, cd: cd(s) })).filter((x) => x.cd >= 8 && x.s[2]?.some((t) => ["Mobility", "CC", "Stealth", "Untargetable", "Shield"].includes(t)));
+  const rank = (x) => x.cd + (x.s[2].includes("CC") ? 3 : 0) + (x.s[2].includes("Mobility") ? 3 : 0);
+  const x = list.sort((a, b) => rank(b) - rank(a))[0];
+  return x ? { key: KEYS[x.i], name: x.s[0], cd: x.cd, tags: x.s[2] } : null;
+}
+const firsts = (order) => (order ? [...order.slice(0, 3)].join(" > ") : "");
 
 // Wie spielt sich deine Klasse gegen die des Gegners?
 function duel(me, foe) {
   const k = kind(foe), out = [];
-  if (me.rng && !foe.rng) out.push("Du hast die Reichweite. Triff den Gegner jedes Mal, wenn er für einen Vasallen nach vorn muss, und geh danach zurück.");
-  if (!me.rng && foe.rng) out.push("Der Gegner hat die Reichweite. Gib lieber ein paar Vasallen auf, als Leben zu verlieren, und lass die Welle zu dir kommen.");
-  if (k === "assassin" || (foe.tags[0] === "Assassin")) out.push("Gegen Assassinen zählt dein Leben: Unter etwa 60 % kann ein voller Combo reichen. Geh dann lieber zurück zur Basis.");
-  else if (k === "mage") out.push("Weich den Fähigkeiten seitlich aus und steh nicht hinter deinen sterbenden Vasallen, dort zielen Magier hin.");
-  else if (k === "tank") out.push("Einen Tank tötest du selten allein. Hol dir Vasallen und Turmplatten und hilf früher auf der Karte.");
-  else if (k === "fighter") out.push("Vermeide lange Schlagabtausche. Kurz treffen und wieder raus, bevor der Kämpfer seinen vollen Schaden bringt.");
-  else if (k === "adc") out.push("Schützen sind ohne Hilfe verwundbar. Achte darauf, wann Support oder Fluchtfähigkeit fehlen.");
-  if (foe.heal) out.push("Der Gegner heilt sich hoch. Kleine Treffer verpuffen, plane einen entschlossenen Angriff und kauf früh Antiheilung.");
+  if (me.range - foe.range >= 100) out.push(`Du hast mehr Range (${me.range} gegen ${foe.range}). Auto-Attack jedes Mal, wenn er für einen Last Hit nach vorn muss, dann sofort wieder raus.`);
+  else if (foe.range - me.range >= 100) out.push(`Er hat mehr Range (${foe.range} gegen ${me.range}). Gib lieber ein paar CS auf, als HP zu verlieren, und lass die Wave zu dir kommen.`);
+  else out.push("Eure Range ist ähnlich. Es zählt, wer seine Skills zuerst sauber trifft.");
+  if (k === "assassin" || foe.tags[0] === "Assassin") out.push("Gegen Assassins zählt deine HP: Unter etwa 60 % reicht oft eine volle Combo. Dann lieber Recall.");
+  else if (k === "mage") out.push("Weich Skillshots seitlich aus und steh nicht hinter sterbenden Minions, da zielen Mages hin.");
+  else if (k === "tank") out.push("Einen Tank killst du selten solo. Hol dir CS und Plates und hilf früher auf der Map.");
+  else if (k === "fighter") out.push("Keine Extended Trades. Kurz rein, wieder raus, bevor der Fighter seinen vollen Schaden bringt.");
+  else if (k === "adc") out.push("ADCs sind ohne Peel verwundbar. Achte darauf, wann Support oder Escape fehlen.");
+  if (foe.heal) out.push("Er heilt sich hoch, kleiner Poke verpufft. Plan einen echten All-in und kauf früh Anti-Heal.");
   return out;
 }
 
+const WAVE = {
+  push: ["Push die ersten zwei Waves schnell, dann hast du zuerst Level 2 und damit den ersten starken Trade.", "Crash die Cannon Wave (Wave 3) in seinen Tower. Danach Ward setzen, roamen oder Recall.", "Bist du klar vorn: Freeze kurz vor deinem Tower. Er muss sich dann weit nach vorn wagen."],
+  even: ["Match seinen Push, damit er nicht allein Level 2 bekommt.", "Bau einen Slow Push über zwei bis drei Waves auf und crash mit der Cannon Wave. Das ist dein sauberster Recall.", "Trade nur, wenn deine Wave größer ist. Sonst machen seine Minions mehr Schaden als er."],
+  hold: ["Lass ihn pushen und last hitte unter Tower. Drei verlorene CS sind besser als ein Tod.", "Halte die Wave vor deinem Tower (Freeze), indem du drei bis vier Caster Minions mehr stehen lässt.", "Recall, wenn er gerade gecrasht hat. Dann bounct die Wave zu dir zurück und du verlierst kaum CS."],
+};
 const PHASE = {
-  push: { a: "Sei zuerst an der Welle und hol dir Level 2 vor dem Gegner. In dem Moment darfst du angreifen.", b: "Halte Druck, aber setz vorher ein Ward. Wer vorn steht, wird gegankt." },
-  hold: { a: "Nimm nur sichere Vasallen und halte die Welle vor deinem Turm. Ohne Tod aus Level 1 bis 3 zu kommen ist ein Erfolg.", b: "Lass den Gegner pushen und ruf deinen Jungler, wenn er weit vorn steht." },
-  even: { a: "Triff nur, wenn der Gegner gerade einen Vasallen holt. Wer zuerst Level 2 hat, gewinnt den ersten Schlagabtausch.", b: "Achte auf Cooldowns: Verfehlt der Gegner seine wichtigste Fähigkeit, bist du dran." },
+  push: { a: "Sei zuerst an der Wave. Mit Level 2 vor ihm darfst du direkt rein.", b: "Halte Druck, aber erst nach dem Ward. Wer vorn steht, wird gegankt.", w: "Overextend ohne Vision ist der häufigste Weg, eine gewonnene Lane zu verlieren." },
+  hold: { a: "Nimm nur sichere CS. Ohne Tod aus Level 1 bis 3 zu kommen ist schon ein Erfolg.", b: "Lass ihn pushen und ping deinen Jungler, sobald er weit vorn steht.", w: "Nimm keine Trades, nur weil er dich trifft. Er gewinnt sie im Moment." },
+  even: { a: "Trade nur, wenn er gerade für einen Last Hit stehen bleibt.", b: "Zähl Cooldowns: Verfehlt er seinen wichtigsten Skill, bist du dran.", w: "Der erste Fehler entscheidet. Kein All-in ohne Flash oder Ignite-Vorteil." },
+};
+const ROAM = {
+  TOP: ["Teleport zuerst für die Lane sparen, ab 5:00 für Dragon-Fights unten.", "Nach einem Crash kannst du mit dem Jungler Scuttle oder Grubs spielen.", "Ab dem ersten Tower: Splitpush auf der Seite, auf der gerade kein Objective spawnt."],
+  JUNGLE: ["Gank Lanes, die zu dir gepusht sind oder Hard CC haben. Eine Wave unter dem Enemy Tower ist kein Gank wert.", "Nach jedem gelungenen Gank etwas mitnehmen: Plates, Scuttle, Dragon oder ein Camp.", "Hinten? Tausch Seiten: Ist er bei Dragon, nimm Grubs oder seine Camps oben."],
+  MIDDLE: ["Roam nur nach einem Crash. Sonst verlierst du eine Wave und Plates.", "Folge jedem Move deines Junglers in den River, wenn du Prio hast. Ohne Prio pingen statt laufen.", "Verschwindet er, sofort beide Seiten pingen und seine Wave crashen."],
+  BOTTOM: ["Spielt um Wave-Prio vor jedem Dragon: 60 Sekunden vorher pushen, dann Vision.", "Nach dem ersten Tower mit dem Support auf Mid swappen. Dort farmst du sicherer.", "Geht der Enemy Support roamen, ist das euer 2v1-Fenster."],
+  UTILITY: ["Roam Mid, wenn deine Wave gecrasht ist oder dein ADC recallt. Nie, wenn er allein unter Tower steht.", "Vor Dragon und Grubs 60 Sekunden früher Vision holen, nie allein.", "Matcht der Enemy Support jeden Roam? Dann bleib und spiel das 2v1, sobald er weg ist."],
 };
 const GOALS = {
-  TOP: ["70 Vasallen bei Minute 10", "Höchstens ein Tod bis Minute 10", "Teleport für einen Kampf um Drache oder Larven nutzen"],
-  JUNGLE: ["Erster Durchgang fertig bis etwa 3:15", "60 Lagermonster bei Minute 10", "Zu Drache und Larven 45 Sekunden vorher da sein"],
-  MIDDLE: ["75 Vasallen bei Minute 10", "Höchstens ein Tod bis Minute 10", "Nach jedem Push ein Ward oder eine Hilfe auf der Seite"],
-  BOTTOM: ["75 Vasallen bei Minute 10", "Höchstens ein Tod bis Minute 10", "In Teamkämpfen immer das nächste Ziel treffen, das sicher erreichbar ist"],
-  UTILITY: ["Ward-Item bei jedem Aufladen benutzen", "Bei jedem Basisbesuch ein Kontroll-Ward kaufen", "45 Sekunden vor jedem Drachen Sicht legen"],
+  TOP: ["70 CS bei Minute 10", "Höchstens ein Tod vor Minute 10", "Ein guter Teleport für Dragon oder Grubs"],
+  JUNGLE: ["Full Clear bis etwa 3:00 bis 3:15", "60 CS bei Minute 10", "45 Sekunden vor Dragon und Grubs in der Nähe sein"],
+  MIDDLE: ["75 CS bei Minute 10", "Höchstens ein Tod vor Minute 10", "Nach jedem Crash: Ward, Roam oder Recall"],
+  BOTTOM: ["75 CS bei Minute 10", "Höchstens ein Tod vor Minute 10", "In Teamfights immer das nächste sichere Target hitten"],
+  UTILITY: ["Trinket nie auf zwei Ladungen liegen lassen", "Bei jedem Recall ein Control Ward", "45 Sekunden vor jedem Dragon Vision legen"],
+};
+const FIGHT = {
+  adc: "Bleib hinter deiner Frontline und hit, was in Range ist. Nicht für den Carry nach vorn laufen.", mage: "Bleib hinter der Frontline und nutz deine Range. Nie allein in dunkle Gebiete facechecken.",
+  assassin: "Warte, bis der wichtigste CC des Gegners down ist, dann von der Seite auf ADC oder Mage.", support: "Peel für den stärksten Mitspieler und heb deinen CC für den auf, der ihn diven will.",
+  tank: "Du startest den Fight. Engage erst, wenn dein Team in Range zum Followen ist.", fighter: "Komm nach dem ersten Engage dazu oder zwing mit Splitpush zwei Gegner auf deine Seite.",
 };
 
-export function gameplan({ lane, me, foe, wr, my, their, kits, items }) {
-  const s = stance(wr, my, their), p = PHASE[s.mode], jungle = lane === "JUNGLE", sup = lane === "UTILITY";
-  const ult = kits.foe?.s?.[3], core = (my?.build?.core || []).map((id) => items[id]).filter(Boolean);
+export function gameplan({ lane, me, foe, wr, my, their, kits, items, advice, record }) {
+  const s = stance(wr, my, their, advice), p = PHASE[s.mode], jungle = lane === "JUNGLE", sup = lane === "UTILITY", duo = sup || lane === "BOTTOM";
+  const ult = kits.foe?.s?.[3], mine = kits.me?.s?.[3], theirKey = keySpell(kits.foe), myKey = keySpell(kits.me), core = (my?.build?.core || []).map((id) => items[id]).filter(Boolean);
   // Grobe Schätzung: rund 330 Gold pro Minute, Supports deutlich weniger.
   const at = (gold) => Math.round(1 + gold / (sup ? 210 : jungle ? 310 : 330));
-  const one = core[0]?.gold, two = one && core[1] ? one + core[1].gold : 0;
-  const steps = [
-    ["0:30 bis 3:00", jungle ? "Erster Durchgang" : "Level 1 bis 3", jungle
-      ? ["Plane deinen Weg so, dass du bei der Lane endest, die am leichtesten zu ganken ist.", s.mode === "hold" ? "Meide den gegnerischen Jungler am Anfang und stell ein Ward in deinen eigenen Jungle." : "Schau beim zweiten Buff, ob du ihn im direkten Kampf stören kannst."]
-      : [p.a, ...duel(me, foe).slice(0, 1)]],
-    ["3:00 bis 5:00", jungle ? "Erste Ganks" : "Level 4 und 5", jungle
-      ? ["Gank nur Lanes, in denen der Gegner weit vorn steht. Sonst weiter Lager holen.", "Ab 5:00 ist der erste Drache da. Komm mit Level 5 oder 6 in die Nähe."] : [p.b, ...duel(me, foe).slice(1)]],
-    ["ca. 5:30 bis 8:00", sup || lane === "BOTTOM" ? "Drache und Level 6" : "Level 6", [
-      ult ? `${foe.name} hat jetzt „${ult[0]}“ (Abklingzeit ${ult[1].split("/")[0]} s auf Rang 1). ${s.mode === "push" ? "Zwing sie heraus und greif danach an." : "Bleib außer Reichweite, bis sie verbraucht ist. Danach hast du dein Fenster."}` : "Rechne ab jetzt mit der ultimativen Fähigkeit des Gegners.",
-      "Der erste Drache ist seit 5:00 da. Push vorher deine Welle, dann bist du als Erster dort."]],
-    ["8:00 bis 14:45", "Larven, Platten, erstes Item", [
-      "Die Leerenlarven kommen um 8:00 auf der oberen Flussseite. " + (lane === "BOTTOM" || sup ? "Eure Bot-Lane kann dafür im Tausch den Drachen nehmen." : "Sorg vorher für Druck in deiner Lane."),
-      one ? `${core[0].name} (${one} Gold) ist ungefähr bei Minute ${at(one)} fertig. Such davor keinen großen Kampf, danach schon.` : "Dein erstes großes Item ist ungefähr bei Minute 10 fertig."]],
-    ["15:00 bis 20:00", "Herold und Rotationen", [
-      "Der Herold ist von 15:00 bis 19:45 da. Mit ihm öffnet ihr den ersten Turm oder eine zweite Lane.",
-      ...(two && at(two) < 25 ? [`Zwei Items (dazu ${core[1].name}) hast du ungefähr bei Minute ${at(two)}.`] : []), s.late - s.early > 2 ? "Verteilt euch und tauscht Türme. Ihr müsst jetzt nichts erzwingen." : s.early - s.late > 2 ? "Nutzt den frühen Vorsprung jetzt für Türme und Drachen." : "Spielt um den nächsten Drachen und kommt gemeinsam."]],
-    ["ab 20:00", "Baron und Entscheidung", ["Baron ist ab 20:00 da. Fangt ihn nur an, wenn ihr mehr Spieler lebend habt oder die Sicht gehört euch.",
-      kind(me) === "adc" || kind(me) === "mage" ? "Bleib hinter deiner Frontline und lauf nie allein in unbeleuchtete Gebiete." : kind(me) === "assassin" ? "Warte in Kämpfen, bis die wichtigste Kontrolle des Gegners benutzt ist, und geh dann auf den Schützen oder Magier." : kind(me) === "support" ? "Bleib bei dem Mitspieler, der am weitesten vorn ist, und halte deine Fähigkeiten für ihn bereit." : "Du gehst voran. Starte den Kampf erst, wenn dein Team dir folgen kann.",
-      "Nach einem gewonnenen Kampf immer ein Ziel nehmen: Baron, Drache, Inhibitor oder Turm."]],
+  const one = core[0]?.gold, two = one && core[1] ? one + core[1].gold : 0, d = duel(me, foe);
+  const window = theirKey ? `Track sein ${theirKey.key} (${theirKey.name}, ${theirKey.tags.join(", ")}). Ist es down, hast du auf Rank 1 rund ${Math.round(theirKey.cd)} Sekunden Zeit für deinen Trade.` : "Er hat keinen Skill mit langem Cooldown, der ihn rettet. Such den Trade, sobald er etwas für die Wave benutzt.";
+  const save = myKey ? `Benutz dein ${myKey.key} (${myKey.name}) nicht für die Wave. Es ist ${myKey.tags.includes("Mobility") ? "dein Escape" : myKey.tags.includes("CC") ? "dein CC gegen Gank und All-in" : "dein Schutz"} und braucht ${Math.round(myKey.cd)} Sekunden.` : "Heb Flash für den ersten Gank auf.";
+  const verdict = s.lane === "me" ? `Die Lane gehört eher dir${s.solo === "me" ? ", auch im 1v1" : s.solo === "foe" ? ", im 1v1 ist er aber gefährlicher" : ""}. Spiel um Wave-Prio und nimm Trades aktiv.`
+    : s.lane === "foe" ? `Die Lane gehört eher ${foe.name}${s.solo === "me" ? ", im 1v1 hast du aber Chancen" : s.solo === "foe" ? ", auch im 1v1" : ""}. Spiel safe, bis dein Spike kommt.`
+    : `Die Lane ist even${s.solo === "me" ? ", im 1v1 bist du stärker" : s.solo === "foe" ? `, im 1v1 ist ${foe.name} stärker` : ""}. Saubere Trades und bessere Waves entscheiden.`;
+  const phases = [
+    { time: "0:30 bis 3:00", title: jungle ? "First Clear" : "Level 1 bis 3", do: jungle
+      ? ["Plan deinen Weg so, dass du bei der Lane endest, die am leichtesten zu ganken ist.", s.mode === "hold" ? "Start auf der Seite, auf der er nicht invaden kann, und ward deinen Buff-Eingang." : "Wenn deine Laner Prio haben, contest den zweiten Buff oder den Scuttle um 2:55."]
+      : [p.a, ...d.slice(0, 1), `Level 2 kommt ${duo ? "mit dem dritten Melee Minion der zweiten Wave (insgesamt 9)" : "mit dem ersten Melee Minion der zweiten Wave (insgesamt 7)"}. Wer es zuerst hat, gewinnt den Trade.`],
+      watch: jungle ? ["Ein verlorener Fight im First Clear kostet dich Tempo bis Level 6."] : [...d.slice(1, 2), ...(my?.build?.order && their?.build?.order ? [`Seine ersten Skills sind meist ${firsts(their.build.order)}, deine ${firsts(my.build.order)}.`] : [])] },
+    { time: "3:00 bis 5:00", title: jungle ? "Erste Ganks" : "Level 4 und 5, erster Gank", do: jungle
+      ? ["Gank nur Lanes, in denen der Gegner overextendet. Sonst weiter clearen.", "Dragon lebt ab 5:00. Komm mit Level 5 oder 6 in die Nähe."] : ["Leg spätestens um 2:45 deinen Ward. Um 3:00 ist der Full Clear fertig und der erste Gank möglich.", p.b],
+      watch: jungle ? [window] : [save, p.w] },
+    { time: "ca. 5:30 bis 8:00", title: "Level 6 und erster Dragon", do: [
+      mine ? `Dein R (${mine[0]}) hat ${mine[1].split("/")[0]} Sekunden Cooldown auf Rank 1. ${s.mode === "hold" ? "Nutz es zum Turnen, wenn er dich all-innt." : "Such damit den ersten echten All-in."}` : "Such mit R den ersten echten All-in.",
+      "Push deine Wave vor dem Dragon, dann bist du zuerst im River."],
+      watch: [ult ? `Sein R (${ult[0]}, ${ult[1].split("/")[0]} s). ${s.mode === "push" ? "Bait es raus und geh danach rein." : "Bleib außer Range, bis es gezogen ist. Danach hast du dein Fenster."}` : "Rechne ab jetzt mit seinem R.", ...d.slice(2)] },
+    { time: "8:00 bis 14:45", title: "Void Grubs, Plates, erstes Item", do: [
+      "Void Grubs spawnen um 8:00 im oberen River. " + (duo ? "Als Botlane könnt ihr dafür Dragon tauschen." : "Hol dir vorher Prio."),
+      one ? `${core[0].name} (${one} Gold) hast du etwa bei Minute ${at(one)}. Das ist dein erster Item Spike, such danach den Fight.` : "Dein erstes großes Item kommt etwa bei Minute 10."],
+      watch: [s.early < -2 ? "Er hat early mehr Power. Kein 50/50-Fight vor deinem ersten Item." : "Verschenk den Lead nicht mit einem Tower Dive ohne Wave.", "Plates geben auch bei halben Pushes Gold. Lauf nach einem Kill erst zur Wave, nicht zum nächsten Fight."] },
   ];
-  return { ...s, steps, goals: GOALS[lane], curve: curve(my, their) };
+  const later = [
+    { time: "15:00 bis 20:00", title: "Herald und Rotationen", do: [
+      "Herald ist von 15:00 bis 19:45 da. Öffne damit den ersten Tower oder eine zweite Lane.",
+      ...(two && at(two) < 25 ? [`Zwei Items (dazu ${core[1].name}) hast du etwa bei Minute ${at(two)}.`] : []),
+      s.late - s.early > 2 ? "Tauscht Tower und erzwingt nichts. Ihr outscalet." : s.early - s.late > 2 ? "Macht aus dem Lead jetzt Tower und Dragons, er wird sonst kleiner." : "Spielt gemeinsam um den nächsten Dragon."], watch: ["Nicht zu fünft ARAMen, während zwei Sidelanes in eure Tower laufen."] },
+    { time: "ab 20:00", title: "Baron und Closing", do: ["Baron lebt ab 20:00. Startet ihn nur mit mehr Spielern oder klarer Vision.", FIGHT[kind(me)], "Nach jedem gewonnenen Fight ein Objective: Baron, Dragon, Inhibitor oder Tower."], watch: ["Ein Death Timer über 30 Sekunden kostet meist ein Objective. Kein Solo-Facecheck.", foe.front ? `${foe.name} ist Frontline. Hit das nächste Target, statt an ihm vorbeizulaufen.` : `Weißt du nicht, wo ${foe.name} ist, rechne mit einem Flank.`] },
+  ];
+  const keys = [verdict, window, s.time];
+  if (record?.n >= 3 && record.lost !== record.won) keys.push(record.lost > record.won ? `Du hast diese Lane bisher in ${record.lost} von ${record.n} Games verloren. Spiel die ersten fünf Minuten bewusst ruhiger.` : `Du hast diese Lane in ${record.won} von ${record.n} Games gewonnen. Mach es wie bisher.`);
+  return { ...s, verdict, keys, phases, later, waves: WAVE[s.mode], roam: ROAM[lane], goals: GOALS[lane], fight: FIGHT[kind(me)], theirKey, myKey, curve: curve(my, their),
+    meters: [["Lane", { me: 1, even: 0, foe: -1 }[s.lane] * 0.7, s.sure ? "OP.GG" : "geschätzt"], ...(s.solo ? [["Solo Kill", { me: 1, even: 0, foe: -1 }[s.solo] * 0.7, "OP.GG"]] : []),
+      ["Early Game", s.early / 8, "Winrate unter 25 Min."], ["Late Game", s.late / 8, "Winrate über 40 Min."], ["Matchup gesamt", (wr - 50) / 6, "Winrate"]].map(([n, v, src]) => [n, Math.max(-1, Math.min(1, v)), src]) };
 }
 
-// Was fällt in den eigenen Spielen auf? Nur Aussagen mit genug Spielen dahinter.
-export function focus(games) {
+// Was fällt in den eigenen Spielen auf? Nur Aussagen mit genug Spielen dahinter, das Wichtigste zuerst.
+export function focus(games, tl = {}) {
   const out = [], avg = (r, f) => r.reduce((s, g) => s + (g[f] || 0), 0) / r.length;
   const full = games.filter((g) => g.k != null);
   if (full.length < 15) return out;
   const win = full.filter((g) => g.win), loss = full.filter((g) => !g.win), n1 = (x) => x.toLocaleString("de-DE", { maximumFractionDigits: 1 });
   if (win.length && loss.length && avg(loss, "d") - avg(win, "d") >= 1.5)
-    out.push(["Weniger sterben", `In Niederlagen stirbst du ${n1(avg(loss, "d"))}-mal, in Siegen ${n1(avg(win, "d"))}-mal. Geh nach dem zweiten Tod bewusst auf Nummer sicher.`]);
+    out.push(["Weniger sterben", `In Losses stirbst du ${n1(avg(loss, "d"))}-mal, in Wins ${n1(avg(win, "d"))}-mal. Spiel nach dem zweiten Tod bewusst safe.`]);
+  const st = laneStats(full, tl);
+  if (st.deaths >= 8 && st.ganked / st.deaths >= 0.45)
+    out.push(["Ganks früher sehen", `Bei ${st.ganked} von ${st.deaths} frühen Toden war der Enemy Jungler dabei. Der Tab „Enemy Jungle“ im Spielplan zeigt dir die gefährlichen Minuten.`]);
   const farm = full.filter((g) => g.lane !== "UTILITY" && g.csd != null);
   if (farm.length >= 15 && avg(farm, "csd") <= -8)
-    out.push(["Mehr Vasallen", `Du liegst im Schnitt ${Math.round(-avg(farm, "csd"))} Vasallen hinter deinem Gegner. Zehn Minuten im Übungsmodus vor dem ersten Spiel helfen am schnellsten.`]);
+    out.push(["Mehr CS", `Du liegst im Schnitt ${Math.round(-avg(farm, "csd"))} CS hinter deinem Gegner. Zehn Minuten im Practice Tool vor dem ersten Game helfen am schnellsten.`]);
+  const laned = full.map((g) => [g, laneResult(g, tl)]).filter(([, r]) => r != null), ahead = laned.filter(([, r]) => r > 0).map(([g]) => g), behind = laned.filter(([, r]) => r < 0).map(([g]) => g);
+  if (ahead.length >= 10 && tally(ahead).wr < 58) out.push(["Leads besser nutzen", `Gewinnst du die Lane, gewinnst du nur ${Math.round(tally(ahead).wr)} % der Games. Nimm nach dem Lead Tower und Objectives statt weiterer Kills.`]);
+  if (laned.length >= 15 && behind.length / laned.length > 0.55) out.push(["Lane stabilisieren", `Du verlierst ${behind.length} von ${laned.length} Lanes. Schau vor dem Game im Spielplan auf die Wave-Tipps und spiel Level 1 bis 3 ruhiger.`]);
+  if (st.pinks != null && st.details >= 15 && st.pinks < 1) out.push(["Mehr Control Wards", `Du setzt im Schnitt ${n1(st.pinks)} Control Wards pro Game. Nimm dir einen pro Recall vor, 75 Gold sind billiger als ein Tod.`]);
+  const side = (id) => tally(full.filter((g) => g.x?.s === id)), blue = side(100), red = side(200);
+  if (blue.n >= 15 && red.n >= 15 && Math.abs(blue.wr - red.wr) >= 12) out.push([`Schwächer auf der ${blue.wr < red.wr ? "Blue" : "Red"} Side`, `Blue Side ${Math.round(blue.wr)} %, Red Side ${Math.round(red.wr)} %. Achte dort besonders auf Kamera und Ward-Plätze.`]);
   const recent = full.slice(0, 50), kinds = new Set(recent.map((g) => g.champ));
   if (recent.length >= 30 && kinds.size > recent.length / 3)
-    out.push(["Weniger Champions", `In den letzten ${recent.length} Spielen hast du ${kinds.size} verschiedene Champions gespielt. Mit drei bis fünf lernst du Matchups viel schneller.`]);
+    out.push(["Kleinerer Champion-Pool", `In den letzten ${recent.length} Games hast du ${kinds.size} verschiedene Champions gespielt. Mit drei bis fünf lernst du Matchups viel schneller.`]);
   // Weiterspielen direkt nach einer Niederlage: nächstes Spiel innerhalb von zwei Stunden.
   const line = [...full].sort((a, b) => a.ts - b.ts), after = line.filter((g, i) => i && !line[i - 1].win && g.ts - line[i - 1].ts < 72e5);
   const t = tally(after), all = tally(full);
-  if (t.n >= 12 && t.wr < all.wr - 5) out.push(["Pause nach Niederlagen", `Direkt nach einer Niederlage gewinnst du ${Math.round(t.wr)} %, insgesamt ${Math.round(all.wr)} %. Eine kurze Pause lohnt sich.`]);
+  if (t.n >= 12 && t.wr < all.wr - 5) out.push(["Pause nach Losses", `Direkt nach einem Loss gewinnst du ${Math.round(t.wr)} %, insgesamt ${Math.round(all.wr)} %. Eine kurze Pause lohnt sich.`]);
   return out;
 }

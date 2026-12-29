@@ -19,10 +19,10 @@ export class RiotError extends Error {
 }
 
 export function riot(env, fetcher = fetch) {
-  const call = async (host, path) => {
+  const call = async (host, path, raw = false) => {
     const base = env.RIOT_BASE || `https://${host}.api.riotgames.com`;
     const r = await fetcher(base + path, { headers: { "X-Riot-Token": env.RIOT_API_KEY } });
-    if (r.ok) return r.json();
+    if (r.ok) return raw ? r.body : r.json();
     await r.body?.cancel();
     throw new RiotError(r.status, Number(r.headers.get("Retry-After")) || 0);
   };
@@ -37,6 +37,8 @@ export function riot(env, fetcher = fetch) {
     matchIds: (p, puuid, { queue, start = 0, count = 100 }) =>
       call(region(p), `/lol/match/v5/matches/by-puuid/${enc(puuid)}/ids?queue=${queue}&start=${start}&count=${count}`),
     match: (p, id) => call(region(p), `/lol/match/v5/matches/${enc(id)}`),
+    // Unverarbeitet durchreichen: Ein Zeitverlauf ist groß, ausgewertet wird er im Browser.
+    timeline: (p, id) => call(region(p), `/lol/match/v5/matches/${enc(id)}/timeline`, true),
   };
 }
 
@@ -53,7 +55,15 @@ export function parseMatch(m) {
   if (!i || !QUEUES.includes(i.queueId) || !Array.isArray(i.participants)) return null;
   if (i.gameDuration < 300 || i.participants.some((p) => p.gameEndedInEarlySurrender)) return null;
   const cs = (p) => (p.totalMinionsKilled || 0) + (p.neutralMinionsKilled || 0);
-  const rows = [];
+  const rows = [], round = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : undefined);
+  // Laning, Sicht und Kampf aus Riots "challenges". s = Seite, me/foe/jg = Spielernummern im Zeitverlauf.
+  const extra = (p, e) => {
+    const c = p.challenges || {}, jg = i.participants.find((q) => q.teamId !== p.teamId && q.teamPosition === "JUNGLE");
+    return { s: p.teamId, l: Math.round(i.gameDuration / 60), lp: round(c.laningPhaseGoldExpAdvantage), el: round(c.earlyLaningPhaseGoldExpAdvantage),
+      c10: Number.isFinite(c.laneMinionsFirst10Minutes) ? Math.round(c.laneMinionsFirst10Minutes + (c.jungleCsBefore10Minutes || 0)) : undefined, sk: c.soloKills, pl: c.turretPlatesTaken,
+      kp: round(c.killParticipation), dm: round(c.teamDamagePercentage), v: round(c.visionScorePerMinute), cw: c.controlWardsPlaced ?? p.visionWardsBoughtInGame,
+      me: p.participantId, foe: e.participantId, jg: jg?.participantId };
+  };
   for (const p of i.participants) {
     if (!LANES.includes(p.teamPosition)) continue;
     const foes = i.participants.filter((q) => q.teamId !== p.teamId && q.teamPosition === p.teamPosition);
@@ -64,6 +74,7 @@ export function parseMatch(m) {
       k: p.kills | 0, d: p.deaths | 0, a: p.assists | 0,
       csd: cs(p) - cs(e), gd: (p.goldEarned | 0) - (e.goldEarned | 0),
       items: [p.item0, p.item1, p.item2, p.item3, p.item4, p.item5].filter(Boolean),
+      extra: extra(p, e),
     });
   }
   return { id: m.metadata.matchId, ts: i.gameStartTimestamp || i.gameCreation, patch: patchOf(i.gameVersion), queue: i.queueId, rows };

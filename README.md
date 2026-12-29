@@ -26,7 +26,7 @@ Winrates und Builds kommen über die offizielle Schnittstelle von [OP.GG](https:
 
 ## Spielplan
 
-Der Tab „Spielplan“ (`public/plan.js`) zeigt je Matchup Verhalten, Zeiten und Ziele. Die Objective-Zeiten stehen fest im Code und müssen bei einer neuen Season geprüft werden.
+Der Tab „Spielplan“ (`public/plan.js`) zeigt je Matchup, wer die Lane gewinnt, dazu Phasen, Waves, Skills und Build. `public/jungle.js` enthält den typischen Weg des Enemy Junglers. `public/laning.js` wertet die Zeitverläufe der 40 neuesten eigenen Games im Browser aus: Gold und CS bei Minute 10 und 14, Ganks und Positionen des Junglers. Die Objective-Zeiten stehen fest im Code und müssen bei einer neuen Season geprüft werden.
 
 ## Entwickeln
 

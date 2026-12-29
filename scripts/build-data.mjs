@@ -19,7 +19,9 @@ const FRONT = "Aatrox Alistar Amumu Blitzcrank Braum Chogath Darius DrMundo Gare
 
 const [version] = await json(dd + "/api/versions.json");
 const raw = (await json(`${dd}/cdn/${version}/data/de_DE/championFull.json`)).data;
-const rawItems = (await json(`${dd}/cdn/${version}/data/de_DE/item.json`)).data;
+// Skills, Items und Runen heißen in der Community englisch, die Tipps bleiben deutsch.
+const en = (await json(`${dd}/cdn/${version}/data/en_US/championFull.json`)).data;
+const rawItems = (await json(`${dd}/cdn/${version}/data/en_US/item.json`)).data;
 console.log("Data Dragon", version, Object.keys(raw).length, "Champions");
 
 const meta = JSON.parse(JSON.stringify(Object.fromEntries(Object.keys(POSITION).map((l) => [l, {}]))));
@@ -27,7 +29,7 @@ const upper = (s) => s.replace(/['.&]/g, "").trim().replace(/\s+/g, "_").toUpper
 const champs = {};
 for (const c of Object.values(raw)) {
   const id = Number(c.key);
-  champs[id] = { name: c.name, op: upper(c.name), dd: c.id, tags: c.tags, lanes: [], ...(c.stats.attackrange >= 300 && { rng: 1 }),
+  champs[id] = { name: c.name, op: upper(c.name), dd: c.id, tags: c.tags, lanes: [], ...(c.stats.attackrange >= 300 && { rng: 1 }), range: c.stats.attackrange,
     dmg: MAGIC_TANK.includes(c.id) || c.info.magic > c.info.attack ? "AP" : "AD",
     ...(HEAL.includes(c.id) && { heal: 1 }), ...((FRONT.includes(c.id) || c.tags[0] === "Tank") && { front: 1 }) };
 }
@@ -73,8 +75,17 @@ for (const id of Object.keys(items)) if (rawItems[id].from || rawItems[id].gold.
 
 const today = new Date().toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric" });
 await writeFile(root + "data/champs.json", "{\n" + Object.entries(champs).map(([k, v]) => `"${k}":${JSON.stringify(v)}`).join(",\n") + "\n}\n");
-const clean = (a) => a.map((t) => t.replace(/<[^>]*>/g, ""));
-const kits = Object.values(raw).map((c) => `"${c.key}":${JSON.stringify({ me: clean(c.allytips), foe: clean(c.enemytips), s: c.spells.map((s) => [s.name, s.cooldownBurn]) })}`);
+// In den deutschen Tipps werden Skillnamen durch die Taste ersetzt: „Zwielicht-Schleier“ -> W.
+const clean = (c, list) => list.map((t) => {
+  t = t.replace(/<[^>]*>/g, "");
+  const keys = [[c.passive.name, "Passive"], ...c.spells.map((s, i) => [s.name, "QWER"[i]])].sort((a, b) => b[0].length - a[0].length);
+  for (const [n, k] of keys) t = t.replaceAll(`„${n}“`, k).replaceAll(`"${n}"`, k).replaceAll(n, k);
+  return t.replace(/ultimativen? Fähigkeit/g, "R").replace(/Vasallenwelle/g, "Wave").replace(/Vasallen/g, "Minions").replace(/Abklingzeit(en)?/g, "Cooldown");
+});
+const TAGS = [["CC", /\b(stun|root|knock\w* (up|back|aside|away)|airborne|charm|fear|flee|taunt|suppress|sleep|polymorph|pull|immobiliz|snar|petrif|entangl|grab|toss)/i], ["Mobility", /\b(dash|leap|blink|jump|lunge|vault|teleport|flip)/i],
+  ["Stealth", /\b(invisib|stealth|camouflag)/i], ["Untargetable", /\b(untargetable|invulnerab|unable to be selected)/i], ["Shield", /\bshield/i], ["Heal", /\b(heals?|healing|restor\w* health)\b/i], ["Slow", /\bslow/i]];
+const kits = Object.values(raw).map((c) => `"${c.key}":${JSON.stringify({ me: clean(c, c.allytips), foe: clean(c, c.enemytips), p: en[c.id].passive.name,
+  s: en[c.id].spells.map((s) => [s.name, s.cooldownBurn, TAGS.filter(([, re]) => re.test(s.description)).map(([t]) => t)]) })}`);
 await writeFile(root + "data/kits.json", "{\n" + kits.join(",\n") + "\n}\n");
 await writeFile(root + "data/items.json", "{\n" + Object.entries(items).map(([k, v]) => `"${k}":${JSON.stringify(v)}`).join(",\n") + "\n}\n");
 await writeFile(root + "data/meta.json", JSON.stringify({ patch: patchOf(patch), date: today, lanes: meta }).replace(/("\d+":\{"wr")/g, "\n$1") + "\n");

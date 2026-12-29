@@ -18,7 +18,7 @@ export async function opgg(tool, args, { fetcher = fetch, url = URL_ } = {}) {
 }
 
 export const guide = async (lane, me, enemy, opt) => JSON.parse(await opgg("lol_get_lane_matchup_guide",
-  { position: POSITION[lane], my_champion: me, opponent_champion: enemy, lang: "de_DE" }, opt)).data;
+  { position: POSITION[lane], my_champion: me, opponent_champion: enemy, lang: "en_US" }, opt)).data;
 
 // Manche Antworten kommen als kompakter Text: erst "class Name: feld,feld", dann Name(wert,wert). Hier wird daraus ein Objekt.
 export function decode(text) {
@@ -43,15 +43,15 @@ export function decode(text) {
 // Der übliche Build über alle Spiele eines Champions auf einer Lane.
 export async function standardBuild(lane, me, opt) {
   const item = "{ids[],play}";
-  const { data: d } = decode(await opgg("lol_get_champion_analysis", { game_mode: "ranked", champion: me, position: POSITION[lane], lang: "de_DE",
+  const { data: d } = decode(await opgg("lol_get_champion_analysis", { game_mode: "ranked", champion: me, position: POSITION[lane], lang: "en_US",
     desired_output_fields: [`data.starter_items.${item}`, `data.boots.${item}`, `data.core_items.${item}`, `data.fourth_items[].${item}`, `data.fifth_items[].${item}`,
-      "data.runes.{primary_rune_names[],secondary_rune_names[]}", "data.skill_masteries.ids[]"] }, opt));
+      "data.runes.{primary_rune_names[],secondary_rune_names[]}", "data.skill_masteries.ids[]", "data.skills.order[]", "data.summoner_spells.ids_names[]"] }, opt));
   const core = uniq(d.core_items?.ids || []);
   return {
     start: uniq(d.starter_items?.ids || []), boots: d.boots?.ids?.[0] ?? null, core,
     more: uniq([...(d.fourth_items || []), ...(d.fifth_items || [])].map((x) => x.ids[0])).filter((id) => !core.includes(id)).slice(0, 4),
     runes: [...(d.runes?.primary_rune_names || []), ...(d.runes?.secondary_rune_names || [])],
-    skills: (d.skill_masteries?.ids || []).join(", "),
+    skills: (d.skill_masteries?.ids || []).join(", "), order: (d.skills?.order || []).join(""), sums: d.summoner_spells?.ids_names || [],
   };
 }
 
@@ -77,12 +77,14 @@ function readBuild(d) {
     start: ids(best(d.starter_items)), boots: ids(best(d.boots))[0] ?? null, core: ids(core),
     more: uniq((d.last_items || []).map((x) => x.ids[0])).filter((id) => !ids(core).includes(id)).slice(0, 5),
     runes: runes ? [...runes.primary_rune_names, ...runes.secondary_rune_names] : [],
-    skills: (skill?.ids || []).join(", "), n: core?.play || 0,
+    skills: (skill?.ids || []).join(", "), order: (best(d.skills)?.order || []).join(""), sums: best(d.summoner_spells)?.ids_names || [], n: core?.play || 0,
   };
 }
 
 const STYLE = { defensive: "Defensiv spielen", aggressive: "Aggressiv spielen", offensive: "Aggressiv spielen", even: "Ausgeglichen spielen", balanced: "Ausgeglichen spielen", neutral: "Ausgeglichen spielen" };
-export function readAdvice(d) {
+// "Vex", "EVEN" oder leer -> me, foe, even oder null
+const side = (v, me) => (!v ? null : /^even$/i.test(v) ? "even" : v.replace(/['.&]/g, "").trim().replace(/\s+/g, "_").toUpperCase() === me ? "me" : "foe");
+export function readAdvice(d, me) {
   return { ...readBuild(d), tip: d.opponent_champion_tip || "", style: STYLE[String(d.recommended_play_style).toLowerCase()] || "",
-    laneAhead: d.lane_advantage_champion || "", killAhead: d.lane_solo_kill_advantage_champion || "" };
+    lane: side(d.lane_advantage_champion, me), solo: side(d.lane_solo_kill_advantage_champion, me) };
 }

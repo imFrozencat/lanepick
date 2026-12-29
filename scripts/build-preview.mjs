@@ -3,8 +3,8 @@ import { cp, mkdir, readFile, writeFile, access } from "node:fs/promises";
 import sharp from "sharp";
 const root = new URL("../public/", import.meta.url).pathname, out = process.argv[2] + "/";
 await mkdir(out + "img", { recursive: true });
-for (const f of ["app.js", "score.js", "items.js", "plan.js", "look.js", "style.css", "data", "fonts"]) await cp(root + f, out + f, { recursive: true });
-await writeFile(out + "index.html", (await readFile(root + "index.html", "utf8")).replace('<html lang="de">', '<html lang="de" data-sheets>'));
+for (const f of ["app.js", "score.js", "items.js", "plan.js", "laning.js", "jungle.js", "look.js", "icon.svg", "style.css", "data", "fonts"]) await cp(root + f, out + f, { recursive: true });
+await writeFile(out + "index.html", (await readFile(root + "index.html", "utf8")).replace(/<link rel="(manifest|apple-touch-icon)".*\n/g, "").replace('<html lang="de">', '<html lang="de" data-sheets>'));
 const keys = async (f) => Object.keys(JSON.parse(await readFile(`${root}data/${f}.json`)));
 async function sheet(ids, dir, file, cols, rows, w, h) {
   const parts = [];

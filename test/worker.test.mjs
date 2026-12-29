@@ -38,6 +38,10 @@ test("anmelden, Spiele laden, erneut anmelden", async () => {
   const games = async () => (await api("/games?player=euw1%3Akevin%23euw")).body.games;
   assert.equal((await games()).length, 58); // 60 minus zwei Remakes
   assert.ok((await games()).every((g) => g.lane === "MIDDLE" && g.champ !== g.enemy && g.patch === "26.24"));
+  assert.ok((await games()).every((g) => g.x.me === 3 && g.x.foe === 8 && g.x.jg === 7 && Number.isFinite(g.x.lp)));
+  const one = (await games())[0].match;
+  assert.equal((await api("/timeline?match=" + one)).body.info.frames.length, 31);
+  assert.equal((await api("/timeline?match=EUW1_1")).status, 404, "nur eigene Spiele");
   await login("Kevin#EUW");
   assert.equal((await api("/scan", {})).body.left, 0, "nichts wird doppelt geladen");
   assert.equal((await games()).length, 58);
@@ -65,6 +69,7 @@ test("der regelmäßige Lauf holt frische Winrates, Matchup-Rat wird gemerkt", a
   assert.deepEqual([rows[0].patch, rows[0].data.vs[84], rows[0].data.build.core], ["26.24", [55, 1000], [3118, 4645]]);
   const q = "/matchup?lane=MIDDLE&champ=103&enemy=84";
   assert.equal((await api(q)).body.style, "Defensiv spielen");
+  assert.deepEqual([(await api(q)).body.lane, (await api(q)).body.solo], ["foe", "even"]);
   const calls = riot.state.opgg;
   await api(q);
   assert.equal(riot.state.opgg, calls);

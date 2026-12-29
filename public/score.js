@@ -2,7 +2,7 @@
 // Alle Winrates sind Prozentwerte. Kleine Stichproben werden zur Erwartung hin geglättet:
 // 3 Siege aus 3 Spielen sind kein 100-%-Pick.
 
-export const LANES = [["TOP", "Top"], ["JUNGLE", "Jungle"], ["MIDDLE", "Mitte"], ["BOTTOM", "Bot"], ["UTILITY", "Support"]];
+export const LANES = [["TOP", "Top"], ["JUNGLE", "Jungle"], ["MIDDLE", "Mid"], ["BOTTOM", "Bot"], ["UTILITY", "Support"]];
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const smooth = (wins, n, prior, k) => (100 * wins + prior * k) / (n + k);
 
@@ -20,7 +20,7 @@ export function mergeMeta(base, live) {
     for (const [id, c] of Object.entries({ ...base?.lanes?.[lane], ...fresh[lane] })) {
       const vs = {};
       for (const [e, [wr, n]] of Object.entries(c.vs || {})) vs[e] = { n, w: (wr * n) / 100 };
-      lanes[lane][id] = { n: c.n, w: (c.wr * c.n) / 100, vs, build: c.build, len: c.len };
+      lanes[lane][id] = { n: c.n, w: (c.wr * c.n) / 100, vs, build: { ...base?.lanes?.[lane]?.[id]?.build, ...c.build }, len: c.len };
     }
   }
   return lanes;
