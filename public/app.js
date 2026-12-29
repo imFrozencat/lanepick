@@ -48,10 +48,23 @@ function applyLook() {
   document.body.classList.toggle("login", login);
   if (shown === bg) return;
   shown = bg;
-  const old = [...$("bg").children], next = document.createElement("div");
-  next.innerHTML = art(bg);
-  $("bg").append(next);
-  setTimeout(() => old.forEach((e) => e.remove()), 900);
+  backdrop(bg).then((pic) => {
+    if (shown !== bg) return;
+    const old = [...$("bg").children], next = document.createElement("div");
+    next.append(pic);
+    $("bg").append(next);
+    setTimeout(() => old.forEach((e) => e.remove()), 900);
+  });
+}
+// Das volle Splash-Art in Originalgröße kommt vom Riot-CDN. Fehlt es, springt das eigene, kleinere Bild ein.
+async function backdrop(id) {
+  const own = () => document.createRange().createContextualFragment(art(id));
+  if (sheets) return own();
+  const pic = new Image();
+  pic.alt = "";
+  pic.src = `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${champs[id].dd}_0.jpg`;
+  const late = new Promise((_, no) => setTimeout(no, 5000));
+  return Promise.race([pic.decode(), late]).then(() => pic, own);
 }
 const updateAuto = () => { if (!config.live) S.auto = autoLook(S.log); else if (S.me && S.me === S.mine) S.auto = autoLook(S.games); };
 const LANE_ICON = { TOP: "M4 4h16l-5 5H9v6l-5 5z", JUNGLE: "M12 21c-1-7-4-11-8-14 5 1 7 4 8 7 1-3 3-6 8-7-4 3-7 7-8 14z", MIDDLE: "M17 4h3v3L7 20H4v-3z", BOTTOM: "M20 20H4l5-5h6V9l5-5z", UTILITY: "M12 21V9M4 6h5l3 3 3-3h5l-4 5h-3M12 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6" };

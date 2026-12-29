@@ -176,7 +176,7 @@ details{font-size:15px}summary{cursor:pointer;font-weight:600;min-height:32px;al
 .hint ol{list-style:decimal;padding-inline-start:22px;margin:6px 0}
 .formbox:has(#kt-temp:checked) .perm,.formbox:has(#kt-perm:checked) .temp{display:none}
 .login #bg::after{background:linear-gradient(90deg,rgba(20,12,4,.35),transparent 60%)}
-.login #bg img{object-position:62% 40%}
+.login #bg img{object-position:78% 40%}
 
 dialog{width:min(760px,100vw);height:min(720px,100dvh);max-width:none;max-height:none;border:1px solid var(--line);border-radius:26px;background:linear-gradient(105deg,color-mix(in srgb,var(--l) 80%,#14101f),#18141f 50%,color-mix(in srgb,var(--r) 70%,#14101f));color:var(--ink);padding:0;overflow:hidden}
 dialog[open]{display:flex;flex-direction:column}

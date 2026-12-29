@@ -27,7 +27,7 @@ const upper = (s) => s.replace(/['.&]/g, "").trim().replace(/\s+/g, "_").toUpper
 const champs = {};
 for (const c of Object.values(raw)) {
   const id = Number(c.key);
-  champs[id] = { name: c.name, op: upper(c.name), tags: c.tags, lanes: [], ...(c.stats.attackrange >= 300 && { rng: 1 }),
+  champs[id] = { name: c.name, op: upper(c.name), dd: c.id, tags: c.tags, lanes: [], ...(c.stats.attackrange >= 300 && { rng: 1 }),
     dmg: MAGIC_TANK.includes(c.id) || c.info.magic > c.info.attack ? "AP" : "AD",
     ...(HEAL.includes(c.id) && { heal: 1 }), ...((FRONT.includes(c.id) || c.tags[0] === "Tank") && { front: 1 }) };
 }
