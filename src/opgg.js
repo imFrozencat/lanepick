@@ -6,6 +6,7 @@ export async function opgg(tool, args, { fetcher = fetch, url = URL_ } = {}) {
   const r = await fetcher(url, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "User-Agent": "lanepick/1.0" },
+    signal: AbortSignal.timeout(15000), // sonst hängt eine Anfrage, wenn OP.GG nie antwortet
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: args } }),
   });
   const text = await r.text();
@@ -96,4 +97,17 @@ export async function duos(lane, me, opt) {
   const { synergies } = decode(await opgg("lol_get_champion_synergies", { champion: me, my_position: POSITION[lane], synergy_position: POSITION[other], lang: "en_US",
     desired_output_fields: ["data.synergies[].{synergy_champion_id,play,win}"] }, opt)).data;
   return Object.fromEntries((synergies || []).filter((s) => s.play >= 100).map((s) => [s.synergy_champion_id, [+((100 * s.win) / s.play).toFixed(1), s.play]]));
+}
+
+// ARAM-Werte eines Champions: Winrate, Build und Wertung der Augments. Augments der Stufe 5 haben kaum Spiele, die Wertungen dort sind Zufall.
+export async function aramStats(id, op, opt) {
+  const set = "{ids[],play,win}", [a, c] = await Promise.all([
+    opgg("lol_list_aram_augments", { champion_id: id, lang: "de_DE", desired_output_fields: ["data.augments[].{desc,id,name,performance,popular,tier}"] }, opt),
+    opgg("lol_get_champion_analysis", { champion: op, game_mode: "aram", position: "mid", lang: "en_US", desired_output_fields: ["data.summary.average_stats.{play,rank,win_rate}",
+      `data.boots.${set}`, `data.core_items.${set}`, `data.fourth_items[].${set}`, `data.fifth_items[].${set}`, "data.runes.{primary_rune_names[],secondary_rune_names[]}", "data.skill_masteries.ids[]"] }, opt)]);
+  const d = decode(c).data, s = d.summary?.average_stats, list = (decode(a).data.augments || []).filter((x) => x.name && x.tier < 5).sort((x, y) => y.performance - x.performance);
+  if (!s?.play || !list.length) throw new Error("keine ARAM-Werte");
+  return { list, row: { wr: +(s.win_rate * 100).toFixed(1), n: s.play, rank: s.rank, aug: list.map((x) => [x.id, Math.round(x.performance)]),
+    items: uniq([...(d.core_items?.ids || []), d.boots?.ids?.[0], ...[...(d.fourth_items || []), ...(d.fifth_items || [])].map((x) => x.ids[0])]).filter(Boolean).slice(0, 9),
+    runes: [...(d.runes?.primary_rune_names || []), ...(d.runes?.secondary_rune_names || [])], skills: (d.skill_masteries?.ids || []).join(", ") } };
 }

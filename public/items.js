@@ -22,7 +22,7 @@ export const RULES = {
   },
   AD: {
     mage: [[3157, "Armor und Stasis gegen den All-in"]],
-    adc: [[3026, "Armor und zweites Leben"]],
+    adc: [[3026, "Armor und zweites Leben, als eins deiner letzten Items"]],
     assassin: [[6333, "verzögert Schaden"], [3026, "Armor und zweites Leben"]],
     fighter: [[6333, "verzögert Schaden"], [3053, "Shield im All-in"], [3143, "gegen Auto-Attacks und Crit"]],
     tank: [[3143, "gegen Auto-Attacks und Crit"], [3110, "senkt Attack Speed"], [3075, "reflektiert Schaden"]],
@@ -39,7 +39,8 @@ export const RULES = {
   },
 };
 
-export function adapt(me, enemy, team, items, build) {
+// partner: der zweite Gegner auf der Botlane. Hält er fest, zählt das für deinen Build genauso wie der Schaden vom anderen.
+export function adapt(me, enemy, team, items, build, partner = null) {
   const k = kind(me), out = [], seen = new Set((build?.core || []).flat());
   const add = (list, why, max = 2) => {
     for (const [id, text] of list) {
@@ -49,11 +50,13 @@ export function adapt(me, enemy, team, items, build) {
   };
   if (enemy) {
     const side = enemy.dmg === "AP" ? "AP" : "AD";
-    if (k !== "support" || side === "AP") add([SHOES[side]], enemy.name, 1);
+    // Ein ADC lebt von Attack Speed Boots, gegen einen anderen ADC lohnt der Tausch nicht.
+    if (side === "AP" || (k !== "support" && k !== "adc")) add([SHOES[side]], enemy.name, 1);
     if (enemy.heal) add(RULES.heal[k], enemy.name + " hat viel Heal", 1);
     if (enemy.front) add(RULES.front[k], enemy.name + " ist tanky", 1);
     add(RULES[side][k], enemy.name + (side === "AP" ? " macht Magic Damage" : " macht Physical Damage"));
   }
+  if (partner?.front) add({ adc: [[3139, "löst CC auf dir, außer Knock-ups"]], support: [[3222, "löst CC auf deinem ADC, außer Knock-ups"]] }[k] || [], partner.name + " hält euch fest", 1);
   const rest = team.filter((c) => c !== enemy);
   const heal = rest.filter((c) => c.heal), front = rest.filter((c) => c.front);
   if (heal.length) add(RULES.heal[k], heal.map((c) => c.name).join(", ") + " im Enemy Team", 1);

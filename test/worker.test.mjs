@@ -64,6 +64,8 @@ test("Riots Tempolimit und abgelaufener Key: nichts geht verloren", async () => 
 
 test("der regelmäßige Lauf holt frische Winrates, Matchup-Rat wird gemerkt", async () => {
   await fetch(new URL("/cdn-cgi/handler/scheduled", url));
+  const fun = (await api("/aram")).body, [first] = Object.values(fun.champs);
+  assert.deepEqual([first.wr, first.rank, first.aug, first.items], [53.1, 3, [[1004, 89]], [3118, 4645, 3020]], "ARAM läuft mit, Stufe 5 fliegt raus"); assert.ok(fun.ts > 0);
   const { rows } = (await api("/meta")).body;
   assert.equal(rows.length, 1);
   assert.deepEqual([rows[0].patch, rows[0].data.vs[84], rows[0].data.build.core], ["26.24", [55, 1000], [3118, 4645]]);
@@ -97,6 +99,9 @@ test("Live: Helfer schreibt mit eigenem Code, gespeichert werden nur Champions u
     await push({ phase: "game", mode: m, map, me: { n: "Ahri", l: "NONE" }, allies: [], foes: [{ n: "Annie", l: "" }], bans: [] });
     const { live } = (await api("/live")).body; assert.deepEqual([live.mode, live.me.l, live.foes[0].c], [want, "", 1], `${m} ${map}`);
   }
+  assert.deepEqual((await api("/live")).body.helper, { v: 2, old: true }, "alter Helfer wird erkannt");
+  await push({ phase: "none" }, code, "3");
+  assert.deepEqual((await api("/live")).body, { live: { phase: "none" }, helper: { v: 3, old: false } });
   const next = (await api("/live/code", {})).body.code;
   assert.equal((await push({ phase: "none" })).status, 401, "ein neuer Code macht den alten ungültig");
   assert.equal((await push({ phase: "none" }, next)).status, 200);

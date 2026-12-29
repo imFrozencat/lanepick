@@ -22,7 +22,7 @@ const cd = (s) => Number(String(s?.[1]).split("/")[0]) || 0;
 const label = (s, i) => `${KEYS[i]} (${s[0]})`;
 // Der wichtigste Skill ohne R: Escape, CC oder Schutz mit dem längsten Cooldown.
 export function keySpell(kit) {
-  const list = (kit?.s || []).slice(0, 3).map((s, i) => ({ s, i, cd: cd(s) })).filter((x) => x.cd >= 8 && x.s[2]?.some((t) => ["Mobility", "CC", "Stealth", "Untargetable", "Shield"].includes(t)));
+  const list = (kit?.s || []).slice(0, 3).map((s, i) => ({ s, i, cd: cd(s) })).filter((x) => x.cd >= 8 && x.s[2]?.some((t) => ["Mobility", "CC", "Stealth", "Untargetable", "Shield", "Block"].includes(t)));
   const rank = (x) => x.cd + (x.s[2].includes("CC") ? 3 : 0) + (x.s[2].includes("Mobility") ? 3 : 0);
   const x = list.sort((a, b) => rank(b) - rank(a))[0];
   return x ? { key: KEYS[x.i], name: x.s[0], cd: x.cd, tags: x.s[2] } : null;
@@ -150,10 +150,20 @@ export function focus(games, tl = {}) {
 const SUPPORT = { engage: [12, 89, 111, 53, 412, 526, 497, 555, 32, 57, 80, 164, 78, 35, 60], peel: [201, 44, 223, 98, 3], enchanter: [16, 37, 40, 43, 117, 267, 350, 902, 147, 26, 888, 432, 235], poke: [63, 99, 101, 143, 161, 142, 910, 50, 25, 518, 22, 7, 517] };
 export const supportType = (id) => Object.keys(SUPPORT).find((k) => SUPPORT[k].includes(Number(id))) || null;
 const VERSUS = {
-  engage: "Enemy Support will engagen: Bleib hinter Minions gegen Hooks, steh nie beide in einer Linie und tradet, sobald der Engage-Skill down ist.",
   peel: "Enemy Support schützt seinen ADC: Lange All-ins verpuffen. Kurze Trades und Druck auf die Wave bringen mehr.",
   enchanter: "Enemy Support heilt oder shieldet: Poke allein reicht nicht. Sucht früh, am besten mit Level 2 oder 3, den All-in, bevor er skaliert.",
   poke: "Enemy Support pokt: Bewegt euch seitlich, gebt lieber einzelne CS auf und engagt, wenn seine Skills down sind. Er ist meist sehr squishy.",
+};
+// Hooks bleiben an Minions hängen. Leona, Rell, Rakan oder Alistar kommen trotzdem durch, da hilft nur Abstand.
+const HOOKS = [53, 111, 412, 555, 32, 60];
+const versusSup = (id) => (supportType(id) !== "engage" ? VERSUS[supportType(id)] : HOOKS.includes(Number(id)) ? "Enemy Support will euch fangen: Bleibt hinter euren Minions, steht nie beide in einer Linie und tradet, sobald der Skill verfehlt."
+  : "Enemy Support will auf euch drauf: Minions halten das nicht auf. Haltet Abstand, bis der Engage benutzt ist, und tradet dann.");
+// Dieselbe Lane, zwei Aufgaben: was du als ADC und was du als Support tust.
+const ROLE = {
+  engage: { BOTTOM: (s) => `${s} engagt: Bleib so nah, dass du sofort folgen kannst, und halt deine HP hoch. Level 2 ist euer bester Moment.`, UTILITY: (s, a) => `Du engagst: Geh erst rein, wenn ${a} in Range ist und eure Wave nicht kleiner ist. Level 2 ist euer bester Moment.` },
+  peel: { BOTTOM: (s) => `${s} beschützt dich: Lass den Gegner reinkommen, bleib dahinter und dreht den Fight dann um.`, UTILITY: (s, a) => `Du peelst: Heb deinen CC für den auf, der auf ${a} geht, statt selbst nach vorn zu laufen.` },
+  enchanter: { BOTTOM: (s) => `${s} stärkt dich: Trade kurz, solange Shield, Heal oder Buff bereit ist. Even aus der Lane reicht, danach skaliert ihr.`, UTILITY: (s, a) => `Du stärkst ${a}: Setz Shield, Heal oder Buff zu Beginn eines Trades ein, nicht erst am Ende. Even aus der Lane reicht, danach skaliert ihr.` },
+  poke: { BOTTOM: (s) => `${s} pokt: Last hitte ruhig weiter und haltet die Wave in der Mitte. Sind die Gegner unter etwa 60 % HP, geht ihr zusammen rein.`, UTILITY: (s, a) => `Du pokst: Triff sie, wenn sie für einen Last Hit nach vorn müssen. Teil dir dein Mana ein und geh mit ${a} rein, sobald sie unter etwa 60 % HP sind.` },
 };
 const TOGETHER = {
   engage: "Euer Support engagt: Der ADC muss sofort folgen können, also vorher Wave und HP prüfen. Level 2 ist euer bester Moment.",
@@ -165,9 +175,45 @@ export function duoPlan({ lane, me, mate, foe, foe2, champs, kits, pair, enemyPa
   const sup = lane === "UTILITY" ? me : mate, foeSup = lane === "UTILITY" ? foe : foe2, tips = [], facts = [];
   const line = (who, x, a, b) => { if (a && b) facts.push(x.n ? `${who}: ${champs[a].name} und ${champs[b].name} gewinnen zusammen ${x.raw.toLocaleString("de-DE")}\u00a0% aus ${x.n.toLocaleString("de-DE")} Games (OP.GG).` : `${who}: Für ${champs[a].name} und ${champs[b].name} zusammen gibt es zu wenig Daten.`); };
   line("Euer Duo", pair, me, mate); line("Enemy Duo", enemyPair, foe, foe2);
-  if (supportType(foeSup)) tips.push(VERSUS[supportType(foeSup)]);
+  if (supportType(foeSup)) tips.push(versusSup(foeSup));
   if (supportType(sup)) tips.push(TOGETHER[supportType(sup)]);
   for (const id of [foe, foe2]) { const k = id && keySpell(kits[id]); if (k) tips.push(`${champs[id].name}: Trackt ${k.key} (${k.name}), auf Rank 1 rund ${Math.round(k.cd)} Sekunden Cooldown.`); }
   const open = [!mate && (lane === "UTILITY" ? "dein ADC" : "dein Support"), !foe2 && (lane === "UTILITY" ? "der Enemy ADC" : "der Enemy Support")].filter(Boolean);
   return { facts, tips, open };
+}
+
+// Coach-Karten: was du wann tust und warum. Auf der Botlane zählen immer beide Duos, sonst du gegen deinen Gegner.
+const HIT = (foe, foe2, champs, kits) => {
+  const [a, b] = [champs[foe], champs[foe2]], tank = a.front ? a : b.front ? b : null, soft = tank === a ? b : a;
+  const k = tank && keySpell(kits[tank === a ? foe : foe2]);
+  return tank ? `${tank.name} hält viel aus. Euer Ziel ist ${soft.name}${k ? `, sobald ${tank.name} ${k.key} weg ist` : ""}.` : "Beide sind squishy. Hittet gemeinsam den, der zuerst zu weit vorn steht, statt euch aufzuteilen.";
+};
+export function coach({ lane, me, mate, foe, foe2, jgl, champs, kits, plan, len, record }) {
+  const C = (id) => champs[id], out = [], duo = lane === "BOTTOM" || lane === "UTILITY", full = duo && mate && foe2, sec = (k) => Math.round(k.cd), key = (id) => id && keySpell(kits[id]);
+  const gank = jgl ? `${C(jgl).name} kann ab etwa 3:00 bei euch sein.` : "Ab etwa 3:00 ist der erste Gank möglich.";
+  if (lane === "JUNGLE") {
+    out.push(["First Clear", plan.phases[0].do[1]], ["Dein Fenster", plan.phases[1].watch[0]], ["Ganks", plan.phases[1].do[0]], ["So gewinnst du", plan.time]);
+  } else if (duo) {
+    const sup = lane === "UTILITY" ? me : mate, foeSup = lane === "UTILITY" ? foe : foe2, mine = supportType(sup), his = supportType(foeSup);
+    const adc = lane === "UTILITY" ? C(mate)?.name || "dein ADC" : C(me).name, both = mine === "engage" && his === "engage", start = both ? [`${C(sup).name} und ${C(foeSup).name} wollen beide engagen. Wer zuerst Level 2 ist, bestimmt den Fight: Das kommt mit dem dritten Melee Minion der zweiten Wave, also pusht bis dahin mit. Vorher ${HOOKS.includes(Number(foeSup)) ? "bleibt ihr hinter euren Minions" : `haltet ihr Abstand zu ${C(foeSup).name}`}.`] : [mine && ROLE[mine][lane](C(sup).name, adc), his && versusSup(foeSup).replace(/^Enemy Support/, C(foeSup).name)].filter(Boolean);
+    out.push(["Level 1 bis 3 im 2v2", start.join(" ") || plan.verdict]);
+    const keys = [foe, foe2].map((id) => [id, key(id)]).filter(([, k]) => k);
+    if (keys.length) out.push(["Euer Trade-Fenster", `Trackt ${keys.map(([id, k]) => `${C(id).name} ${k.key} (${k.name}, rund ${sec(k)} s)`).join(" und ")}. ${keys.length > 1 ? "Ist einer davon down, tradet kurz. Sind beide down, könnt ihr all-in gehen." : `Ist es weg, hat ${C(keys[0][0]).name} nichts mehr, um euch zu stoppen oder zu entkommen. Dann geht ihr rein.`}`]);
+    else out.push(["Euer Trade-Fenster", `${[foe, foe2].filter(Boolean).map((id) => C(id).name).join(" und ")} ${foe2 ? "haben" : "hat"} vor Level 6 keinen Skill mit langem Cooldown, der rettet oder euch festhält. Tradet, sobald ein Skill für die Wave draufgeht.`]);
+    if (foe2) out.push(["Wen ihr hittet", HIT(foe, foe2, champs, kits)]);
+    const own = [me, mate].map((id) => [id, key(id)]).filter(([, k]) => k);
+    out.push(["Gank-Gefahr", `${gank} Wardet bis 2:45 den River oder den Tri-Brush.${own.length ? ` Hebt ${own.map(([id, k]) => `${C(id).name} ${k.key} (${k.name})`).join(" und ")} dafür auf.` : ""}`]);
+    // Zu viert gerechnet: Durchschnitt beider Duos in kurzen und langen Games.
+    if (full && len.every((l) => l?.[0] != null && l?.[4] != null)) {
+      const d = (i) => (len[0][i] + len[1][i] - len[2][i] - len[3][i]) / 2, early = d(0), late = d(4);
+      out.push(["So gewinnt ihr", early - late > 2 ? "Euer Duo ist in kurzen Games stärker als das andere. Holt euch früh Plates und Dragons und zieht das Game nicht in die Länge."
+        : late - early > 2 ? "Euer Duo ist in langen Games stärker als das andere. Even aus der Lane zu gehen ist schon ein Erfolg, nehmt keine 50/50-Fights." : "Beide Duos sind ähnlich schnell stark. Saubere Waves und der erste Dragon entscheiden."]);
+    } else { const d = plan.early - plan.late, [a, b] = [C(me).name, C(foe).name];
+      out.push(["So gewinnt ihr", d > 2 ? `${a} ist früher stark als ${b}. Holt euch in der Lane einen Lead und spielt auf ein kurzes Game.` : d < -2 ? `${a} ist später stärker als ${b}. Geht even aus der Lane und nehmt lange Games an.` : `${a} und ${b} sind ähnlich schnell stark. Es entscheidet, wer die Lane sauberer spielt.`]); }
+  } else {
+    out.push(["Level 1 bis 3", `${plan.phases[0].do[0]} ${plan.phases[0].do[1]}`], ["Dein Trade-Fenster", plan.keys[1]],
+      ["Gank-Gefahr", `${gank.replace("bei euch", "bei dir")} Ward bis 2:45. ${plan.phases[1].watch[0]}`], ["So gewinnst du", plan.time]);
+  }
+  if (record?.n >= 3 && record.lost !== record.won) out.push(["Deine Erfahrung", record.lost > record.won ? `Du hast diese Lane bisher in ${record.lost} von ${record.n} Games verloren. Spiel die ersten fünf Minuten bewusst ruhiger.` : `Du hast diese Lane in ${record.won} von ${record.n} Games gewonnen. Mach es wie bisher.`]);
+  return out;
 }

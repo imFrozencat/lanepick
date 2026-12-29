@@ -82,3 +82,34 @@ test("Item-Build passt sich den Augments an", async () => {
   const burn = Object.keys(aram.augs).map(Number).filter((id) => tags.augs[id].includes("Burn")).slice(0, 2);
   assert.ok(go(103, burn).items.some((r) => tags.items[r.id][0].includes("Burn")), "Burn-Augments holen ein Burn-Item");
 });
+
+test("Coach-Karten: Botlane rechnet immer mit allen vier, sonst mit dir und deinem Gegner", async () => {
+  const { gameplan, coach } = await import("../public/plan.js"), [kits, items] = await Promise.all(["kits", "items"].map(load));
+  const row = (l, c) => lanes[l]?.[c], go = (lane, me, foe, mate = null, foe2 = null, jgl = null) => { const o = { BOTTOM: "UTILITY", UTILITY: "BOTTOM" }[lane];
+    const plan = gameplan({ lane, me: champs[me], foe: champs[foe], wr: 50, my: row(lane, me), their: row(lane, foe), kits: { me: kits[me], foe: kits[foe] }, items, advice: null, record: null });
+    return coach({ lane, me, mate, foe, foe2, jgl, champs, kits, plan, len: o ? [row(lane, me)?.len, row(o, mate)?.len, row(lane, foe)?.len, row(o, foe2)?.len] : [] }); };
+  const text = (l) => l.map((x) => x.join(": ")).join("\n");
+  for (const [lane, me, foe, mate, foe2] of [["BOTTOM", 222, 51, 412, 89], ["UTILITY", 412, 89, 222, 51]]) { const t = text(go(lane, me, foe, mate, foe2, 64)); for (const id of [222, 412, 51, 89, 64]) assert.ok(t.includes(champs[id].name), `${lane}: ${champs[id].name} fehlt`); }
+  assert.match(text(go("BOTTOM", 222, 51)), /Caitlyn/);
+  for (const [lane] of LANES) { const ids = Object.keys(lanes[lane]).map(Number), other = Object.keys(lanes[lane === "BOTTOM" ? "UTILITY" : "BOTTOM"]).map(Number), duo = ["BOTTOM", "UTILITY"].includes(lane);
+    ids.forEach((me, i) => { const foe = ids[(i + 1) % ids.length], l = duo ? go(lane, me, foe, other[i % other.length], other[(i + 3) % other.length]) : go(lane, me, foe);
+      assert.ok(l.length >= 4, `${lane} ${me}`); assert.ok(l.every(([h, x]) => h && x.length > 20 && !/undefined|null|NaN/.test(x)), `${lane} ${me}: ${text(l)}`); }); }
+});
+
+test("Item-Build reagiert auf Gegner: ein Anti-Heal, Verteidigung passend zum Schaden", async () => {
+  const { buildFor } = await import("../public/augs.js"), tags = await load("augs"), aram = await load("aram"), arena = await load("arena"), pool = (b) => Object.keys(tags.items).filter((i) => tags.items[i][2] < 4 && tags.items[i][2] & b).map(Number);
+  const go = (c, ids) => buildFor({ champ: c, base: aram.champs[c].items, pool: pool(1), tags, boots: aram.champs[c].items.find((i) => tags.boots.includes(i)), foes: ids.map((i) => champs[i]) }).items;
+  const has = (l, t) => l.filter((r) => tags.items[r.id][0].includes(t)).length, healers = Object.keys(champs).map(Number).filter((i) => champs[i].heal).slice(0, 5);
+  assert.equal(has(go(103, healers), "Anti-Heal"), 1); assert.equal(has(go(222, healers), "Anti-Heal"), 1);
+  const ap = Object.keys(champs).map(Number).filter((i) => champs[i].dmg === "AP" && !champs[i].heal && !champs[i].front).slice(0, 5), ad = Object.keys(champs).map(Number).filter((i) => champs[i].dmg === "AD" && !champs[i].heal && !champs[i].front).slice(0, 5);
+  const tank = Number(Object.keys(aram.champs).find((c) => tags.champs[c].includes("Tankiness") && tags.champs[c].includes("Melee") && has(go(Number(c), []), "Armor") >= 2)); assert.ok(tank);
+  assert.ok(has(go(tank, ap), "MR") > has(go(tank, ad), "MR"), "gegen Magic Damage mehr MR");
+  assert.deepEqual(go(103, []).map((r) => r.id), go(103, [51]).map((r) => r.id), "ein einzelner Gegner wirft den Build nicht um");
+});
+
+test("Items auf der Botlane: der Enemy Support zählt mit, ein ADC behält seine Boots", async () => {
+  const { adapt } = await import("../public/items.js"), items = await load("items"), go = (me, foe, partner) => adapt(champs[me], champs[foe], [champs[foe], champs[partner]], items, null, champs[partner]);
+  assert.deepEqual(go(222, 51, 89).map((x) => x.id), [3026, 3139]); assert.match(go(222, 51, 89)[1].why, /Leona/);
+  assert.ok(go(117, 51, 89).some((x) => x.id === 3222 && /Leona/.test(x.why)), "als Support schützt du deinen ADC");
+  assert.ok(!go(222, 51, 117).some((x) => x.id === 3139), "gegen Lulu braucht es das nicht");
+});

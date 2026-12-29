@@ -1,5 +1,6 @@
 // Baut public/data und public/img neu: npm run data
 // Quellen: Data Dragon (Riot) für Champions, Items und Bilder; OP.GG für Winrates und Builds.
+import { extraTags } from "./kit-tags.mjs";
 import { mkdir, writeFile, access } from "node:fs/promises";
 import sharp from "sharp";
 import { opgg, guide, readStats, standardBuild, decode, POSITION } from "../src/opgg.js";
@@ -85,7 +86,7 @@ const clean = (c, list) => list.map((t) => {
 const TAGS = [["CC", /\b(stun|root|knock\w* (up|back|aside|away)|airborne|charm|fear|flee|taunt|suppress|sleep|polymorph|pull|immobiliz|snar|petrif|entangl|grab|toss)/i], ["Mobility", /\b(dash|leap|blink|jump|lunge|vault|teleport|flip)/i],
   ["Stealth", /\b(invisib|stealth|camouflag)/i], ["Untargetable", /\b(untargetable|invulnerab|unable to be selected)/i], ["Shield", /\bshield/i], ["Heal", /\b(heals?|healing|restor\w* health)\b/i], ["Slow", /\bslow/i]];
 const kits = Object.values(raw).map((c) => `"${c.key}":${JSON.stringify({ me: clean(c, c.allytips), foe: clean(c, c.enemytips), p: en[c.id].passive.name,
-  s: en[c.id].spells.map((s) => [s.name, s.cooldownBurn, TAGS.filter(([, re]) => re.test(s.description)).map(([t]) => t)]) })}`);
+  s: en[c.id].spells.map((s, i) => [s.name, s.cooldownBurn, extraTags(c.id, i, s.description, TAGS.filter(([, re]) => re.test(s.description)).map(([t]) => t))]) })}`);
 await writeFile(root + "data/kits.json", "{\n" + kits.join(",\n") + "\n}\n");
 await writeFile(root + "data/items.json", "{\n" + Object.entries(items).map(([k, v]) => `"${k}":${JSON.stringify(v)}`).join(",\n") + "\n}\n");
 await writeFile(root + "data/meta.json", JSON.stringify({ patch: patchOf(patch), date: today, lanes: meta }).replace(/("\d+":\{"wr")/g, "\n$1") + "\n");

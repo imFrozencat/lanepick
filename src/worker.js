@@ -1,5 +1,5 @@
 import { riot, RiotError, PLATFORMS, QUEUES, LANES, parseMatch, patchOf } from "./riot.js";
-import { guide, readStats, readAdvice, standardBuild, duos } from "./opgg.js";
+import { guide, readStats, readAdvice, standardBuild, duos, aramStats } from "./opgg.js";
 import champs from "../public/data/champs.json";
 
 const BATCH = 6; // Spiele pro Anfrage: bleibt unter den Grenzen des Gratis-Plans
@@ -15,6 +15,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS history (lane TEXT, champ INTEGER, patch TEXT, wr REAL, n INTEGER, PRIMARY KEY (lane, champ, patch)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS helpers (code TEXT PRIMARY KEY, player TEXT) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS live (player TEXT PRIMARY KEY, ts INTEGER, data TEXT) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS aram (champ INTEGER PRIMARY KEY, ts INTEGER, data TEXT) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS advice (key TEXT PRIMARY KEY, ts INTEGER, data TEXT) WITHOUT ROWID`,
 ];
 
@@ -63,7 +64,9 @@ export default {
   },
   async scheduled(_event, env) {
     await init(env);
-    await refresh(env);
+    await Promise.all([refresh(env), refreshAram(env)]);
+    // Matchup-Tipps, die seit einem Monat niemand gebraucht hat, stammen aus einem alten Patch.
+    await env.DB.prepare("DELETE FROM advice WHERE ts < ?").bind(Date.now() - 30 * 864e5).run();
   },
 };
 
@@ -81,6 +84,7 @@ async function route(req, env, url) {
   if (path === "/config") return { live: true, platforms: Object.keys(PLATFORMS) };
   await init(env);
   if (req.method === "GET" && path === "/meta") return online(env);
+  if (req.method === "GET" && path === "/aram") return aram(env);
   if (req.method === "POST" && path === "/login") return login(env, withKey(env, req), await req.json().catch(() => ({})));
 
   if (req.method === "POST" && path === "/live/push") return push(env, req);
@@ -91,7 +95,9 @@ async function route(req, env, url) {
   if (req.method === "GET" && path === "/timeline") return timeline(env, withKey(env, req), me, url.searchParams.get("match"));
   if (req.method === "GET" && path === "/live") {
     const l = await env.DB.prepare("SELECT ts, data FROM live WHERE player = ?").bind(me.player).first(), fresh = l && Date.now() - l.ts < 9e4;
-    return { live: fresh ? JSON.parse(l.data) : null };
+    // v ist die Version des Helfers. Daran erkennt die Seite, ob er läuft und ob es einen neueren gibt.
+    const { v = 2, ...live } = fresh ? JSON.parse(l.data) : {};
+    return { live: fresh ? live : null, helper: fresh ? { v, old: v < HELPER } : null };
   }
   if (req.method === "GET" && path === "/game") return { live: await running(withKey(env, req), me) };
   if (req.method === "GET" && path === "/games") return { games: await gamesOf(env, url.searchParams.get("player")) };
@@ -121,6 +127,7 @@ async function playerRow(env, id) {
 }
 
 // ---------- Live ----------
+const HELPER = 3; // aktuelle Version von public/helper.txt
 const byDd = new Map(Object.entries(champs).map(([id, c]) => [c.dd.toLowerCase(), Number(id)]));
 const MODE = (mode, map) => (/CHERRY/i.test(mode) || map === 30 ? "arena" : /ARAM|KIWI/i.test(mode) || map === 12 ? "aram" : map && map !== 11 ? "other" : "rift");
 // Der Helfer auf dem PC meldet sich mit seinem eigenen Code. Der darf nur das hier, und gespeichert werden nur Champions und Rollen.
@@ -133,7 +140,7 @@ async function push(env, req) {
   const one = (p) => { const c = Number(p?.c) || byDd.get(String(p?.n || "").toLowerCase()) || 0, l = String(p?.l || "").toUpperCase(); return { c: champs[c] ? c : 0, l: LANES.includes(l) ? l : "" }; };
   const list = (a) => (Array.isArray(a) ? a.slice(0, 15).map(one) : []);
   const data = b.phase === "none" ? { phase: "none" } : { phase: b.phase, mode: MODE(String(b.mode || ""), Number(b.map)), me: one(b.me), allies: list(b.allies), foes: list(b.foes), bans: (Array.isArray(b.bans) ? b.bans : []).map(Number).filter((c) => champs[c]).slice(0, 10) };
-  await env.DB.prepare("INSERT OR REPLACE INTO live VALUES (?,?,?)").bind(own.player, Date.now(), JSON.stringify(data)).run();
+  await env.DB.prepare("INSERT OR REPLACE INTO live VALUES (?,?,?)").bind(own.player, Date.now(), JSON.stringify({ ...data, v: Math.min(99, Number(req.headers.get("X-Live-V")) || 2) })).run();
   return { ok: true };
 }
 // Ohne Helfer: Riot meldet ein Game, sobald es lädt. Rollen fehlen dort, Smite verrät immerhin den Jungler.
@@ -234,7 +241,24 @@ async function online(env) {
   const { results } = await env.DB.prepare("SELECT lane, champ, ts, patch, data FROM online").all();
   // Letzter Stand aus einem älteren Patch, für den Patch-Check
   const old = (await env.DB.prepare("SELECT h.lane, h.champ, MAX(h.patch) AS patch, h.wr, h.n FROM history h JOIN online o ON o.lane = h.lane AND o.champ = h.champ WHERE h.patch < o.patch GROUP BY h.lane, h.champ").all()).results;
-  return { rows: results.map((r) => ({ ...r, data: JSON.parse(r.data) })), prev: Object.fromEntries(old.map((h) => [h.lane + h.champ, [h.patch, h.wr, h.n]])) };
+  // Die Werte liegen schon als JSON in der Datenbank. Aneinanderhängen statt auspacken und neu einpacken spart Rechenzeit.
+  const rows = results.map(({ data, ...r }) => `${JSON.stringify(r).slice(0, -1)},"data":${data}}`).join(",");
+  return raw(`{"rows":[${rows}],"prev":${JSON.stringify(Object.fromEntries(old.map((h) => [h.lane + h.champ, [h.patch, h.wr, h.n]])))}}`);
+}
+const raw = (text) => new Response(text, { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+
+// ARAM läuft genauso mit: alle 5 Minuten ein Champion, einmal rundum in gut 14 Stunden.
+async function aram(env) {
+  const { results } = await env.DB.prepare("SELECT champ, ts, data FROM aram WHERE data != ''").all();
+  return raw(`{"ts":${Math.max(0, ...results.map((r) => r.ts))},"champs":{${results.map((r) => `"${r.champ}":${r.data}`).join(",")}}}`);
+}
+async function refreshAram(env) {
+  const { results } = await env.DB.prepare("SELECT champ, ts FROM aram").all(), age = new Map(results.map((r) => [r.champ, r.ts]));
+  const id = Object.keys(champs).map(Number).reduce((a, b) => ((age.get(b) || 0) < (age.get(a) || 0) ? b : a));
+  let data = "";
+  try { data = JSON.stringify((await aramStats(id, champs[id].op, { url: env.OPGG_URL })).row); } catch (e) { console.log("ARAM fehlgeschlagen:", champs[id].op, e.message); }
+  // Klappt es nicht, bleibt der alte Stand und der Champion stellt sich hinten an.
+  await env.DB.prepare("INSERT INTO aram VALUES (?1,?2,?3) ON CONFLICT (champ) DO UPDATE SET ts = ?2, data = CASE WHEN ?3 = '' THEN data ELSE ?3 END").bind(id, Date.now(), data).run();
 }
 
 // Zeitverlauf eines eigenen Spiels. Wird nur durchgereicht, nicht gespeichert.

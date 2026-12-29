@@ -34,6 +34,14 @@ Laufende Games erkennt die Seite alle 10 Sekunden über Riots Spectator-API. Die
 
 Offene Seiten holen alle fünf Minuten neue Games, Gruppe und Winrates.
 
+Die Seite „Live“ (`drawLive` in `public/app.js`) zeigt genau das, was gerade zählt: bannen, picken, vorbereiten, spielen. Die Coach-Karten kommen aus `coach` in `public/plan.js`. Auf der Botlane rechnen sie immer mit beiden Duos, sonst mit dir und deinem Gegner. Welche Skills als Fluchtweg oder CC zählen, steht in `scripts/kit-tags.mjs`, geprüft an den Beschreibungen in Data Dragon.
+
+Fällt der Helfer kurz aus, bleibt alles stehen. Die Seite sagt, ob er läuft und ob es eine neuere Version gibt (`HELPER` in `src/worker.js`, `X-Live-V` in `public/helper.txt`, beide zusammen erhöhen).
+
+## Als App
+
+Lanepick ist eine installierbare Web-App (`manifest.webmanifest`, `sw.js`). Der Browser installiert sie, es gibt kein eigenes Programm auf dem PC. Der Service Worker lädt immer zuerst aus dem Netz und speichert nie etwas von `/api/`.
+
 ## Notizen und Quiz
 
 Tipps zu Notizen (`public/notes.js`) und Quizfragen (`public/quiz.js`) entstehen im Browser aus Skill-Daten, Winrates und Faustregeln, ohne KI. Einschätzungen sind auf der Seite als solche markiert.
@@ -55,9 +63,9 @@ Solange niemand angemeldet ist oder Spiele fehlen, zeigt die Seite Rammus. Danac
 
 ## Spaßmodi
 
-Augments bewertet `public/augs.js` von 1 bis 100: Champion-Kit, bereits genommene Augments und in ARAM zusätzlich die Wertung von OP.GG. Das ist eine Einschätzung, keine Winrate. Riot stellt angebotene und genommene Augments nicht über eine dokumentierte Schnittstelle bereit, deshalb trägt man sie von Hand ein. Champion und Modus kommen live.
+Augments bewertet `public/augs.js` von 1 bis 100: Champion-Kit, bereits genommene Augments und in ARAM zusätzlich die Wertung von OP.GG. Das ist eine Einschätzung, keine Winrate. Riot stellt angebotene und genommene Augments nicht über eine dokumentierte Schnittstelle bereit, deshalb trägt man sie von Hand ein. Bildschirmtexte liest Lanepick bewusst nicht aus: Dafür gibt es von Riot keine Freigabe. Champion, Modus und Gegner kommen live. Die ARAM-Werte frischt der Server laufend auf (`refreshAram`, `/api/aram`).
 
-Der Item-Build darunter (`buildFor`) sortiert sich nach jedem genommenen Augment neu: üblicher Build als Grundlage, dazu gemeinsame Themen von Item und Augment und Augments, die ein bestimmtes Item verstärken. Auch das ist eine Einschätzung ohne Winrates.
+Der Item-Build darunter (`buildFor`) sortiert sich nach jedem genommenen Augment neu: üblicher Build als Grundlage, dazu gemeinsame Themen von Item und Augment und Augments, die ein bestimmtes Item verstärken. Bekannte Gegner zählen mit: ein Anti-Heal gegen Heal, Pen gegen mehrere Tanks, Armor oder MR passend zu ihrem Schaden. Auch das ist eine Einschätzung ohne Winrates.
 
 ARAM, Arena und Custom Games erkennt der Live-Helfer, Custom Games nur er. Sie zählen nicht in die Bilanz.
 

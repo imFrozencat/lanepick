@@ -48,7 +48,9 @@ export function mock({ limitAfter = Infinity } = {}) {
       let raw = ""; q.on("data", (c) => (raw += c)).on("end", () => {
         const { name, arguments: a } = JSON.parse(raw).params;
         const item = (ids) => [{ ids, play: 10 }];
-        const text = name === "lol_get_champion_analysis" ? 'class X: data\nclass Data: core_items,boots\nclass Items: ids,play\n\nX(Data(Items([3118,4645],10),Items([3020],9)))'
+        const text = name === "lol_list_aram_augments" ? 'class X: data\nclass Data: augments\nclass Aug: id,name,performance,tier\n\nX(Data([Aug(1004,"Test",88.6,1),Aug(1026,"Selten",99,5)]))'
+          : a.game_mode === "aram" ? 'class X: data\nclass Data: summary,core_items,boots\nclass Sum: average_stats\nclass St: play,rank,win_rate\nclass Items: ids,play\n\nX(Data(Sum(St(5000,3,0.531)),Items([3118,4645],10),Items([3020],9)))'
+          : name === "lol_get_champion_analysis" ? 'class X: data\nclass Data: core_items,boots\nclass Items: ids,play\n\nX(Data(Items([3118,4645],10),Items([3020],9)))'
           : JSON.stringify({ data: { summary: { positions: [{ name: a.position.toUpperCase(), stats: { win_rate: 0.52, play: 5000 } }] }, trends: { win: [{ version: "16.24" }] }, counters: [{ champion_id: 84, play: 1000, win: 550 }],
             core_items: item([3118, 3157]), boots: item([3111]), recommended_play_style: "defensive", lane_advantage_champion: "Akali", lane_solo_kill_advantage_champion: "EVEN" } });
         send(200, { result: { content: [{ text }] } });

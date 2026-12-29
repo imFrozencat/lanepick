@@ -35,8 +35,23 @@ const WANTS = { 2: ["Aktiv"], 1002: ["Aktiv"], 3059: ["Mana"], 3063: ["Tankiness
 const BUY = { 3121: 3119, 3040: 3003, 3042: 3004 };
 const NEEDS = ["AP", "AD", "Crit", "Auto-Attacks"];
 
+// Was die Gegner nötig machen. Anti-Heal und Pen braucht man nur einmal, deshalb bekommt es nur das jeweils beste Item.
+function versus(rows, foes, fit, tags) {
+  if (!foes.length) return;
+  const need = foes.length > 2 ? 2 : 1, heal = foes.filter((f) => f.heal), front = foes.filter((f) => f.front), names = (l) => l.slice(0, 2).map((f) => f.name).join(" und "), ap = foes.filter((f) => f.dmg === "AP").length / foes.length;
+  const give = (r, n, text) => { r.score = clamp(r.score + n, 1, 100); if (text) r.why.unshift([null, text]); };
+  const ok = rows.filter((r) => r.score > 20), best = (th) => ok.filter((r) => tags.items[r.id][0].includes(th)).sort((a, b) => b.score - a.score)[0];
+  const pen = front.length >= need && best("Pen"), anti = heal.length >= need && best("Anti-Heal");
+  if (anti) give(anti, 26, `Anti-Heal gegen ${names(heal)}`);
+  if (pen && pen !== anti) give(pen, 10, `Pen gegen ${names(front)}`);
+  if (foes.length < 2) return;
+  const side = ap >= 0.6 ? ["MR", "Armor", "Magic Damage"] : ap <= 0.4 ? ["Armor", "MR", "Physical Damage"] : null;
+  if (side) for (const r of ok) { const th = tags.items[r.id][0], a = th.includes(side[0]), b = th.includes(side[1]);
+    if (a && !b) give(r, fit.includes("Tankiness") ? 12 : 6, `gegen viel ${side[2]}`); else if (b && !a && fit.includes("Tankiness")) give(r, -10); }
+}
+
 // base: üblicher Build in Kaufreihenfolge. pool: erlaubte Item-IDs. boots bleibt immer drin.
-export function buildFor({ champ, own = [], base, pool, tags, boots = null, size = 6 }) {
+export function buildFor({ champ, own = [], base, pool, tags, boots = null, size = 6, foes = [] }) {
   const fit = tags.champs[champ] || [], usual = [...new Set(base.map((x) => BUY[x] || x))].filter((x) => x !== boots && tags.items[x]);
   const rows = [...new Set([...usual, ...pool])].filter((x) => x !== boots).map((id) => {
     const [th = [], group = ""] = tags.items[id] || [], at = usual.indexOf(id), why = [];
@@ -58,7 +73,9 @@ export function buildFor({ champ, own = [], base, pool, tags, boots = null, size
     const wrong = ["AP", "AD"].some((t) => th.includes(t) && !fit.includes(t));
     if (named) s = wrong ? 40 : 100;
     return { id, group, score: clamp(Math.round(s + Math.min(plus, 34) * (named ? 0.1 : 1)), 1, 100), why, usual: at >= 0, named: named && !wrong };
-  }).sort((a, b) => Number(b.named) - Number(a.named) || b.score - a.score || Number(b.usual) - Number(a.usual));
+  });
+  versus(rows, foes, fit, tags);
+  rows.sort((a, b) => Number(b.named) - Number(a.named) || b.score - a.score || Number(b.usual) - Number(a.usual));
   const out = [], groups = new Set();
   for (const r of rows) {
     if (out.length >= size - (boots ? 1 : 0)) break;

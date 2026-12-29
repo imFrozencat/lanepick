@@ -75,7 +75,7 @@ const GROUPS = { 3057: "Sheen", 3035: "Armor Pen", 3077: "Hydra", 3070: "Tear", 
 const itemTags = (id, i) => {
   const t = i.tags || [], d = i.description.replace(/<rules>.*?<\/rules>/gs, ""), is = (...k) => k.some((x) => t.includes(x));
   const th = [["AP", is("SpellDamage")], ["AD", is("Damage")], ["Crit", is("CriticalStrike")], ["Auto-Attacks", is("AttackSpeed", "OnHit")], ["Skills", is("AbilityHaste", "CooldownReduction")], ["Heal", is("LifeSteal", "SpellVamp") || /omnivamp|<healing>|Heal and Shield Power/i.test(d)],
-    ["Shields", /<shield>|\bshield\b/i.test(d)], ["Tankiness", is("Health", "Armor", "SpellBlock", "MagicResist")], ["Slows", /\bslow/i.test(d)], ["Burn", /\bburn|Immolate/i.test(d)], ["Mana", is("Mana")], ["Aktiv", /<active>/i.test(d)], ["Partner", /Heal and Shield Power|\ball(y|ies)\b/i.test(d)]].filter(([, ok]) => ok).map(([k]) => k);
+    ["Shields", /<shield>|\bshield\b/i.test(d)], ["Tankiness", is("Health", "Armor", "SpellBlock", "MagicResist")], ["Slows", /\bslow/i.test(d)], ["Burn", /\bburn|Immolate/i.test(d)], ["Mana", is("Mana")], ["Aktiv", /<active>/i.test(d)], ["Anti-Heal", /Wounds/.test(d)], ["Pen", /(Armor|Magic) Penetration|Armor Reduction|reduc\w+ (their )?(armor|magic resist)/i.test(d)], ["Armor", is("Armor")], ["MR", is("SpellBlock", "MagicResist")], ["Partner", /Heal and Shield Power|\ball(y|ies)\b/i.test(d)]].filter(([, ok]) => ok).map(([k]) => k);
   const g = Object.entries(GROUPS).find(([b]) => from(id, b))?.[1] || (/Lifeline/.test(d) ? "Lifeline" : /Immolate/.test(d) ? "Immolate" : "");
   return g ? [th, g] : [th];
 };

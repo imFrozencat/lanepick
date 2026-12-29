@@ -111,7 +111,7 @@ while ($true) {
     $body = $state | ConvertTo-Json -Depth 5 -Compress
     if ($body -ne $last -or ([DateTime]::Now - $sent).TotalSeconds -gt 30) {
       try {
-        $null = Invoke-RestMethod -Uri "$site/api/live/push" -Method Post -Headers @{ 'X-Live' = $code; 'X-Live-V' = '2' } -ContentType 'application/json' -Body $body -TimeoutSec 10
+        $null = Invoke-RestMethod -Uri "$site/api/live/push" -Method Post -Headers @{ 'X-Live' = $code; 'X-Live-V' = '3' } -ContentType 'application/json' -Body $body -TimeoutSec 10
         $last = $body; $sent = [DateTime]::Now
       } catch {
         if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 401) { Write-Host 'Dieser Helfer ist nicht mehr gueltig. Lade ihn auf der Seite unter Einstellungen neu herunter.' -ForegroundColor Yellow; break }
@@ -121,5 +121,7 @@ while ($true) {
   }
   if ($say -ne $shown) { Write-Host ((Get-Date -Format 'HH:mm') + '  ' + $say); $shown = $say }
   if ($env:LANEPICK_ONCE -and $sent -ne [DateTime]::MinValue) { break }
-  Start-Sleep -Seconds 2
+  # In der Champ Select zaehlt jede Sekunde, sonst reicht es gemuetlich.
+  $wait = 2; if ($state -and $state.phase -eq 'select') { $wait = 1 }
+  Start-Sleep -Seconds $wait
 }

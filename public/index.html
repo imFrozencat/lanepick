@@ -24,9 +24,9 @@
 
 <div class="app" id="app" hidden>
   <nav class="glass" aria-label="Bereiche">
-    <a href="#draft">Draft</a><a href="#spielplan">Spielplan</a><a href="#bilanz">Bilanz</a><a href="#gruppe">Gruppe</a><a href="#training">Training</a><a href="#aram">ARAM</a><a href="#arena">Arena</a>
+    <a href="#live">Live</a><a href="#draft">Draft</a><a href="#spielplan">Spielplan</a><a href="#bilanz">Bilanz</a><a href="#gruppe">Gruppe</a><a href="#training">Training</a><a href="#aram">ARAM &amp; Arena</a>
   </nav>
-  <div class="rail glass" id="lanes" role="group" aria-label="Deine Lane"></div>
+  <section class="rail glass" id="lanes" aria-label="Deine Lane"></section>
   <main class="panel glass">
     <header class="top">
       <div><h1 id="title" tabindex="-1"></h1><p id="sub"></p></div>
@@ -35,8 +35,9 @@
       <a id="account" href="#einstellungen"></a>
     </header>
     <div id="update" class="note" role="status" hidden><span>Es gibt eine neue Version von Lanepick.</span><button class="main" id="reload">Jetzt laden</button></div>
+    <div id="v-live" hidden></div>
     <div id="v-draft" class="split duel">
-      <aside>
+      <aside aria-label="Dein Pick">
         <section class="foe is-me" id="mine" aria-label="Dein Champion" aria-live="polite"></section>
         <section class="slots" id="slots" aria-label="Dein Partner"></section>
         <label class="check"><input type="checkbox" id="onlymine"><span>Nur meine Champions</span></label>
@@ -49,7 +50,7 @@
         <div data-panel="team" hidden><section class="box slots" id="teamslots" aria-label="Beide Teams"></section><section id="needs" class="box"></section></div>
         <div data-panel="build" hidden><div id="flip" role="group" aria-label="Champion wechseln"></div><section id="detail"></section></div>
       </div>
-      <aside>
+      <aside aria-label="Dein Gegner">
         <section class="foe is-foe" id="foe" aria-label="Gegner"></section>
         <section class="slots" id="foeslots" aria-label="Zweiter Gegner und zuletzt angesehene Gegner"></section>
       </aside>
