@@ -4,20 +4,18 @@ Draft-Helfer für League of Legends. Lane und Gegner wählen, passende Konterpic
 
 ## Online stellen
 
-Ihr braucht einen kostenlosen Cloudflare-Account und einen Riot-API-Key.
+Einmalig nötig ist nur ein kostenloser Cloudflare-Account.
 
-1. **Riot-API-Key holen:** Auf https://developer.riotgames.com anmelden. Der Key auf der Startseite gilt nur 24 Stunden und reicht zum Ausprobieren. Für den Dauerbetrieb dort "Register Product" und dann "Personal API Key" wählen. Er ist für kleine private Gruppen gedacht, nicht für öffentliche Seiten.
-2. **Cloudflare verbinden:** Im Cloudflare-Dashboard unter "Workers & Pages" dieses GitHub-Repository importieren. Build-Befehl leer lassen, Deploy-Befehl `npx wrangler deploy`. Die Datenbank wird beim ersten Deploy angelegt.
-3. **Zwei Geheimnisse eintragen:** Beim Worker unter "Settings", "Variables and Secrets" als Typ "Secret":
-   - `RIOT_API_KEY`: der Key aus Schritt 1
-   - `GROUP_CODE`: ein eigener Code mit mindestens 8 Zeichen. Nur wer ihn kennt, sieht eure Daten.
-4. **Seite öffnen,** Code eingeben, Riot-ID verbinden. Unter "Gruppe" gibt es den Einladungslink für die anderen.
+1. Im Cloudflare-Dashboard unter "Workers & Pages" dieses GitHub-Repository importieren.
+2. Build-Befehl leer lassen, Deploy-Befehl `npx wrangler deploy`. Die Datenbank wird beim ersten Deploy angelegt.
+3. Den Link verschicken. Jeder meldet sich dort mit Riot-ID und eigenem API-Key von https://developer.riotgames.com an.
 
 ## Gut zu wissen
 
-- **Verbinden heißt Riot-ID eingeben.** Ein echter Riot-Login (RSO) ist nur mit einem von Riot geprüften Production-Key möglich. Die Seite liest nur öffentliche Spieldaten und fragt nie nach einem Passwort.
+- **Anmelden heißt Riot-ID und API-Key eingeben.** Beides bleibt im Browser des Geräts. Der Server nutzt den Key für die Abfrage und speichert ihn nicht. Er kann nicht prüfen, ob dir die Riot-ID gehört; das ginge nur mit einem echten Riot-Login (RSO) und Production-Key.
+- **Wer sich anmeldet, sieht die Gruppe:** also Riot-ID, Rang und Bilanz aller Angemeldeten.
 - **Tempo:** Ein Personal Key erlaubt etwa 100 Anfragen in 2 Minuten. 300 Spiele laden dauert deshalb rund 6 Minuten. Die Seite wartet von selbst und macht später weiter, wenn man sie schließt.
-- **Key-Wechsel:** Neuen Key bei `RIOT_API_KEY` eintragen, fertig. Verbundene Accounts bleiben.
+- **Abgelaufener Key:** Der normale Key gilt 24 Stunden. Danach fragt die Seite nach einem neuen, die Spiele bleiben gespeichert.
 
 ## So rechnet die Seite
 
@@ -35,5 +33,3 @@ Der Tab „Spielplan“ (`public/plan.js`) zeigt je Matchup Verhalten, Zeiten un
 npm install
 npm test
 ```
-
-Für `npm run dev` die Datei `.dev.vars.example` als `.dev.vars` kopieren und ausfüllen.

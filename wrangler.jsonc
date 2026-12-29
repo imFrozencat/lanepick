@@ -11,6 +11,5 @@
   // Die Datenbank wird beim ersten Deploy automatisch angelegt.
   "d1_databases": [{ "binding": "DB", "database_name": "lanepick" }],
   // Alle 5 Minuten die Winrates einer Champion-Lane von OP.GG auffrischen.
-  "triggers": { "crons": ["*/5 * * * *"] },
-  "vars": { "DEFAULT_PLATFORM": "euw1" }
+  "triggers": { "crons": ["*/5 * * * *"] }
 }

@@ -4,9 +4,9 @@ import champs from "../public/data/champs.json";
 
 const BATCH = 6; // Spiele pro Anfrage: bleibt unter den Grenzen des Gratis-Plans
 const SCHEMA = [
-  `CREATE TABLE IF NOT EXISTS players (id TEXT PRIMARY KEY, puuid TEXT, name TEXT, tag TEXT, platform TEXT, icon INTEGER,
+  `CREATE TABLE IF NOT EXISTS players (id TEXT PRIMARY KEY, name TEXT, tag TEXT, platform TEXT, icon INTEGER,
      level INTEGER, tier TEXT, division TEXT, lp INTEGER, wins INTEGER, losses INTEGER, depth INTEGER DEFAULT 0, updated INTEGER)`,
-  `CREATE INDEX IF NOT EXISTS players_puuid ON players (puuid)`,
+  `CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, player TEXT, puuid TEXT, ts INTEGER) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS games (player TEXT, match TEXT, ts INTEGER, patch TEXT, queue INTEGER, lane TEXT, champ INTEGER,
      enemy INTEGER, win INTEGER, k INTEGER, d INTEGER, a INTEGER, csd INTEGER, gd INTEGER, items TEXT, PRIMARY KEY (player, match)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS todo (player TEXT, match TEXT, PRIMARY KEY (player, match)) WITHOUT ROWID`,
@@ -24,12 +24,19 @@ class Fail extends Error {
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 
-async function sameSecret(a, b) {
-  const h = async (s) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
-  const [x, y] = await Promise.all([h(a), h(b)]);
-  let diff = 0;
-  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
-  return diff === 0;
+const hash = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+// Der Riot-Key kommt bei jeder Anfrage vom Gerät mit. Er wird weder gespeichert noch protokolliert.
+function withKey(env, req) {
+  const key = (req.headers.get("X-Riot-Key") || "").trim();
+  if (!/^RGAPI-[\w-]{4,80}$/.test(key)) throw new Fail(400, "key", "Der API-Key beginnt mit RGAPI-. Kopier ihn vollständig von developer.riotgames.com.");
+  return riot({ RIOT_BASE: env.RIOT_BASE, RIOT_API_KEY: key });
+}
+async function session(env, req) {
+  const s = await env.DB.prepare("SELECT s.token, s.player, s.puuid, p.platform, p.depth FROM sessions s JOIN players p ON p.id = s.player WHERE s.token = ?")
+    .bind(await hash(req.headers.get("X-Session") || "")).first();
+  if (!s) throw new Fail(401, "session", "Melde dich bitte neu an.");
+  return s;
 }
 
 export default {
@@ -54,32 +61,27 @@ export default {
 function riotProblem(e) {
   if (e.status === 429) return [{ error: "wait", message: "Riot bremst gerade die Anfragen.", retryAfter: e.retryAfter || 10 }, 429];
   if (e.status === 401 || e.status === 403)
-    return [{ error: "key", message: "Der Riot-API-Key ist ungültig oder abgelaufen. Wer die Seite betreibt, muss ihn erneuern." }, 502];
+    return [{ error: "key", message: "Dein Riot-API-Key ist ungültig oder abgelaufen. Hol dir einen neuen und trag ihn hier ein." }, 502];
   if (e.status === 404) return [{ error: "notfound", message: "Diese Riot-ID gibt es nicht. Prüf Name, Tag und Region." }, 404];
   return [{ error: "riot", message: `Riot antwortet gerade nicht richtig (Fehler ${e.status}).` }, 502];
 }
 
 async function route(req, env, url) {
   const path = url.pathname.slice(4);
-  const configured = !!env.RIOT_API_KEY && (env.GROUP_CODE || "").length >= 8;
-  if (path === "/config") return { live: true, configured, platform: env.DEFAULT_PLATFORM || "euw1", platforms: Object.keys(PLATFORMS) };
-  if (!configured) throw new Fail(503, "setup", "RIOT_API_KEY und GROUP_CODE (mindestens 8 Zeichen) sind auf dem Server noch nicht gesetzt.");
-  let code = "";
-  try { code = decodeURIComponent(req.headers.get("X-Group-Code") || ""); } catch { /* falsch kodiert = falscher Code */ }
-  if (!(await sameSecret(code, env.GROUP_CODE)))
-    throw new Fail(401, "code", "Der Gruppencode stimmt nicht.");
+  if (path === "/config") return { live: true, platforms: Object.keys(PLATFORMS) };
   await init(env);
-
-  if (req.method === "GET" && path === "/group") return { players: await group(env) };
   if (req.method === "GET" && path === "/meta") return online(env);
+  if (req.method === "POST" && path === "/login") return login(env, withKey(env, req), await req.json().catch(() => ({})));
+
+  const me = await session(env, req);
+  if (req.method === "GET" && path === "/group") return { players: await group(env) };
   if (req.method === "GET" && path === "/matchup") return matchup(env, url.searchParams);
   if (req.method === "GET" && path === "/games") return { games: await gamesOf(env, url.searchParams.get("player")) };
   if (req.method === "POST") {
-    const body = await req.json().catch(() => ({}));
-    if (path === "/connect") return connect(env, body);
-    if (path === "/scan") return scan(env, body);
-    if (path === "/sync") return sync(env, body);
-    if (path === "/remove") return remove(env, body);
+    if (path === "/scan") return scan(env, withKey(env, req), me, await req.json().catch(() => ({})));
+    if (path === "/sync") return sync(env, withKey(env, req), me);
+    if (path === "/logout") { await env.DB.prepare("DELETE FROM sessions WHERE token = ?").bind(me.token).run(); return { ok: true }; }
+    if (path === "/remove") return remove(env, me);
   }
   throw new Fail(404, "route", "Diese Adresse gibt es nicht.");
 }
@@ -95,12 +97,11 @@ async function playerRow(env, id) {
   return p;
 }
 
-async function connect(env, { riotId, platform }) {
+async function login(env, api, { riotId, platform }) {
   const [name, tag, ...rest] = String(riotId || "").split("#").map((s) => s.trim());
   if (!name || !tag || rest.length || name.length > 32 || tag.length > 10)
     throw new Fail(400, "riotid", "Gib deine Riot-ID mit Tag ein, zum Beispiel Name#EUW.");
   if (!PLATFORMS[platform]) throw new Fail(400, "platform", "Diese Region kenne ich nicht.");
-  const api = riot(env);
   const acc = await api.account(platform, name, tag);
   const [sum, leagues] = await Promise.all([
     api.summoner(platform, acc.puuid).catch((e) => {
@@ -112,87 +113,54 @@ async function connect(env, { riotId, platform }) {
   const solo = leagues.find((l) => l.queueType === "RANKED_SOLO_5x5") || leagues.find((l) => l.queueType === "RANKED_FLEX_SR") || {};
   const id = `${platform}:${acc.gameName}#${acc.tagLine}`.toLowerCase();
   await env.DB.prepare(
-    `INSERT INTO players (id, puuid, name, tag, platform, icon, level, tier, division, lp, wins, losses, updated)
-     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
-     ON CONFLICT (id) DO UPDATE SET puuid=?2, name=?3, tag=?4, icon=?6, level=?7, tier=?8, division=?9, lp=?10, wins=?11, losses=?12, updated=?13`)
-    .bind(id, acc.puuid, acc.gameName, acc.tagLine, platform, sum.profileIconId ?? 0, sum.summonerLevel ?? 0,
+    `INSERT INTO players (id, name, tag, platform, icon, level, tier, division, lp, wins, losses, updated)
+     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)
+     ON CONFLICT (id) DO UPDATE SET name=?2, tag=?3, icon=?5, level=?6, tier=?7, division=?8, lp=?9, wins=?10, losses=?11, updated=?12`)
+    .bind(id, acc.gameName, acc.tagLine, platform, sum.profileIconId ?? 0, sum.summonerLevel ?? 0,
       solo.tier ?? null, solo.rank ?? null, solo.leaguePoints ?? null, solo.wins ?? null, solo.losses ?? null, Date.now()).run();
-  return { player: await env.DB.prepare(`SELECT ${PUBLIC} FROM players WHERE id = ?`).bind(id).first() };
-}
-
-// Riot verschlüsselt die Spieler-IDs je API-Key. Nach einem Key-Wechsel muss die ID neu geholt werden.
-async function withPuuid(env, p, fn) {
-  try { return await fn(p); } catch (e) {
-    if (!(e instanceof RiotError) || e.status !== 400) throw e;
-    const { puuid } = await riot(env).account(p.platform, p.name, p.tag);
-    await env.DB.prepare("UPDATE players SET puuid = ? WHERE id = ?").bind(puuid, p.id).run();
-    return fn({ ...p, puuid });
-  }
+  // Riot verschlüsselt Spieler-IDs je API-Key, deshalb gehört die puuid zur Anmeldung und nicht zum Account.
+  const token = crypto.randomUUID() + crypto.randomUUID();
+  await env.DB.batch([env.DB.prepare("INSERT INTO sessions VALUES (?,?,?,?)").bind(await hash(token), id, acc.puuid, Date.now()),
+    env.DB.prepare("DELETE FROM sessions WHERE ts < ?").bind(Date.now() - 365 * 864e5)]);
+  return { session: token, player: await env.DB.prepare(`SELECT ${PUBLIC} FROM players WHERE id = ?`).bind(id).first() };
 }
 
 // Liste der Spiele holen, die noch ausgewertet werden müssen. older = weiter in die Vergangenheit.
-async function scan(env, { player, older }) {
-  const p = await playerRow(env, player);
-  const start = older ? (p.depth || 0) + 100 : 0;
-  const lists = await withPuuid(env, p, (q) =>
-    Promise.all(QUEUES.map((queue) => riot(env).matchIds(q.platform, q.puuid, { queue, start }))));
+async function scan(env, api, me, { older }) {
+  const start = older ? (me.depth || 0) + 100 : 0;
+  const lists = await Promise.all(QUEUES.map((queue) => api.matchIds(me.platform, me.puuid, { queue, start })));
   const ids = [...new Set(lists.flat())];
   await env.DB.prepare(
     `INSERT OR IGNORE INTO todo (player, match) SELECT ?1, value FROM json_each(?2)
      WHERE value NOT IN (SELECT match FROM games WHERE player = ?1) AND value NOT IN (SELECT match FROM skipped WHERE player = ?1)`)
-    .bind(p.id, JSON.stringify(ids)).run();
-  if (older) await env.DB.prepare("UPDATE players SET depth = ? WHERE id = ?").bind(start, p.id).run();
-  return { found: ids.length, left: await todoCount(env, p.id), end: ids.length === 0 };
+    .bind(me.player, JSON.stringify(ids)).run();
+  if (older) await env.DB.prepare("UPDATE players SET depth = ? WHERE id = ?").bind(start, me.player).run();
+  return { found: ids.length, left: await todoCount(env, me.player), end: ids.length === 0 };
 }
 const todoCount = async (env, id) => (await env.DB.prepare("SELECT COUNT(*) AS n FROM todo WHERE player = ?").bind(id).first()).n;
 
-async function sync(env, { player }) {
-  const p = await playerRow(env, player);
+async function sync(env, api, me) {
   const { results } = await env.DB.prepare(
-    "SELECT match FROM todo WHERE player = ? ORDER BY LENGTH(match) DESC, match DESC LIMIT ?").bind(p.id, BATCH).all();
-  const { stored, blocked } = await loadMatches(env, p.platform, results.map((r) => r.match), p.id);
-  if (blocked && !stored) throw blocked;
-  const left = await todoCount(env, p.id);
-  return { stored, left, retryAfter: blocked?.status === 429 ? blocked.retryAfter || 10 : 0 };
-}
-
-// Lädt Spiele und speichert sie für alle verbundenen Mitspieler.
-async function loadMatches(env, platform, ids, playerId) {
-  const api = riot(env);
-  const answers = await Promise.allSettled(ids.map((id) => api.match(platform, id)));
+    "SELECT match FROM todo WHERE player = ? ORDER BY LENGTH(match) DESC, match DESC LIMIT ?").bind(me.player, BATCH).all();
+  const ids = results.map((r) => r.match);
+  const answers = await Promise.allSettled(ids.map((id) => api.match(me.platform, id)));
   let blocked = null;
-  const done = [], parsed = [];
+  const games = [], useless = [];
   answers.forEach((a, i) => {
-    if (a.status === "fulfilled") {
-      done.push(ids[i]);
-      const m = parseMatch(a.value);
-      if (m) parsed.push(m);
-    } else if (a.reason instanceof RiotError && a.reason.status === 404) done.push(ids[i]);
-    else blocked = a.reason;
+    if (a.status === "rejected" && !(a.reason instanceof RiotError && a.reason.status === 404)) return void (blocked = a.reason);
+    const m = a.status === "fulfilled" ? parseMatch(a.value) : null, r = m?.rows.find((x) => x.puuid === me.puuid);
+    if (r) games.push([me.player, ids[i], m.ts, m.patch, m.queue, r.lane, r.champ, r.enemy, r.win, r.k, r.d, r.a, r.csd, r.gd, r.items.join(",")]);
+    else useless.push([me.player, ids[i]]);
   });
-  if (blocked && !(blocked instanceof RiotError)) throw blocked;
-  if (!done.length) return { stored: 0, blocked };
-
-  const puuids = parsed.flatMap((m) => m.rows.map((r) => r.puuid));
-  const known = new Map((await env.DB.prepare(
-    "SELECT id, puuid FROM players WHERE puuid IN (SELECT value FROM json_each(?))").bind(JSON.stringify(puuids)).all())
-    .results.map((r) => [r.puuid, r.id]));
-  const games = [];
-  for (const m of parsed) for (const r of m.rows) {
-    if (known.has(r.puuid)) games.push([known.get(r.puuid), m.id, m.ts, m.patch, m.queue, r.lane, r.champ, r.enemy, r.win, r.k, r.d, r.a, r.csd, r.gd, r.items.join(",")]);
-  }
-  const mine = new Set(games.filter((g) => g[0] === playerId).map((g) => g[1]));
-  const useless = done.filter((id) => !mine.has(id)).map((id) => [playerId, id]);
+  const stored = games.length + useless.length;
+  if (blocked && (!stored || !(blocked instanceof RiotError))) throw blocked;
   const cols = (n) => Array.from({ length: n }, (_, i) => `json_extract(value, '$[${i}]')`).join(", ");
-  const db = env.DB;
-  const steps = [
-    db.prepare(`INSERT OR REPLACE INTO games SELECT ${cols(15)} FROM json_each(?)`).bind(JSON.stringify(games)),
-    db.prepare(`DELETE FROM todo WHERE EXISTS (SELECT 1 FROM json_each(?) j WHERE json_extract(j.value,'$[0]') = todo.player AND json_extract(j.value,'$[1]') = todo.match)`)
-      .bind(JSON.stringify([...games.map((g) => [g[0], g[1]]), ...useless])),
-  ];
-  steps.push(db.prepare(`INSERT OR IGNORE INTO skipped SELECT ${cols(2)} FROM json_each(?)`).bind(JSON.stringify(useless)));
-  await db.batch(steps);
-  return { stored: done.length, blocked };
+  await env.DB.batch([
+    env.DB.prepare(`INSERT OR REPLACE INTO games SELECT ${cols(15)} FROM json_each(?)`).bind(JSON.stringify(games)),
+    env.DB.prepare(`INSERT OR IGNORE INTO skipped SELECT ${cols(2)} FROM json_each(?)`).bind(JSON.stringify(useless)),
+    env.DB.prepare("DELETE FROM todo WHERE player = ? AND match IN (SELECT value FROM json_each(?))").bind(me.player, JSON.stringify([...games, ...useless].map((g) => g[1]))),
+  ]);
+  return { stored, left: await todoCount(env, me.player), retryAfter: blocked?.status === 429 ? blocked.retryAfter || 10 : 0 };
 }
 
 async function gamesOf(env, id) {
@@ -246,9 +214,8 @@ async function refresh(env) {
   }
 }
 
-async function remove(env, { player }) {
-  const p = await playerRow(env, player);
-  await env.DB.batch(["DELETE FROM games WHERE player = ?", "DELETE FROM todo WHERE player = ?", "DELETE FROM skipped WHERE player = ?", "DELETE FROM players WHERE id = ?"]
-    .map((s) => env.DB.prepare(s).bind(p.id)));
-  return { removed: p.id };
+async function remove(env, me) {
+  await env.DB.batch(["DELETE FROM games WHERE player = ?", "DELETE FROM todo WHERE player = ?", "DELETE FROM skipped WHERE player = ?", "DELETE FROM sessions WHERE player = ?", "DELETE FROM players WHERE id = ?"]
+    .map((s) => env.DB.prepare(s).bind(me.player)));
+  return { removed: me.player };
 }

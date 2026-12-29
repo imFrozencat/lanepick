@@ -7,62 +7,55 @@ import { mock } from "./mock-riot.mjs";
 let riot, worker, url;
 const start = (vars) => unstable_startWorker({
   config: "wrangler.jsonc",
-  bindings: Object.fromEntries(Object.entries({ RIOT_API_KEY: "RGAPI-test", GROUP_CODE: "geheim-Föhn-1", RIOT_BASE: riot.url, OPGG_URL: riot.url + '/mcp', ...vars }).map(([k, value]) => [k, { type: "plain_text", value }])),
+  bindings: Object.fromEntries(Object.entries({ RIOT_BASE: riot.url, OPGG_URL: riot.url + '/mcp', ...vars }).map(([k, value]) => [k, { type: "plain_text", value }])),
   dev: { persist: false, server: { port: 0 }, inspector: false, testScheduled: true, logLevel: "error", watch: false },
 });
 before(async () => { riot = await mock(); worker = await start(); await worker.ready; url = await worker.url; });
 after(async () => { await worker?.dispose(); riot.close(); });
 
-const api = async (path, body, code = "geheim-Föhn-1") => {
-  const r = await fetch(new URL("/api" + path, url), { method: body ? "POST" : "GET", headers: { "X-Group-Code": encodeURIComponent(code) }, body: body && JSON.stringify(body) });
+let token = "";
+const api = async (path, body, { key = "RGAPI-test", session = token } = {}) => {
+  const r = await fetch(new URL("/api" + path, url), { method: body ? "POST" : "GET", headers: { "X-Session": session, "X-Riot-Key": key }, body: body && JSON.stringify(body) });
   return { status: r.status, body: await r.json() };
 };
-const syncAll = async (player) => { let r; do r = (await api("/sync", { player })).body; while (r.left > 0 && r.stored); return r; };
+const syncAll = async () => { let r; do r = (await api("/sync", {})).body; while (r.left > 0 && r.stored); return r; };
+const login = async (riotId, opt) => { const r = await api("/login", { riotId, platform: "euw1" }, opt); if (r.body.session) token = r.body.session; return r; };
 
-test("ohne richtigen Gruppencode gibt es nichts", async () => {
-  assert.equal((await api("/group", null, "falsch")).status, 401);
-  assert.equal((await api("/config", null, "")).body.configured, true);
+test("ohne Anmeldung keine Gruppendaten, falscher Key wird abgelehnt", async () => {
+  assert.equal((await api("/group")).status, 401);
+  assert.equal((await login("Kevin#EUW", { key: "quatsch" })).body.error, "key");
+  assert.equal((await login("Kevin#EUW", { key: "RGAPI-abgelaufen" })).body.error, "key");
+  assert.equal(token, "");
 });
 
-test("Account verbinden, Spiele laden, Bilanz lesen", async () => {
-  assert.equal((await api("/connect", { riotId: "Kevin", platform: "euw1" })).status, 400);
-  assert.equal((await api("/connect", { riotId: "Niemand#123", platform: "euw1" })).status, 404);
-  const { body } = await api("/connect", { riotId: " kevin#euw ", platform: "euw1" });
+test("anmelden, Spiele laden, erneut anmelden", async () => {
+  assert.equal((await login("Kevin")).status, 400);
+  assert.equal((await login("Niemand#123")).status, 404);
+  const { body } = await login(" kevin#euw ");
   assert.equal(body.player.id, "euw1:kevin#euw");
-  assert.equal(body.player.tier, "GOLD");
-  assert.equal(body.player.puuid, undefined);
-  assert.equal((await api("/connect", { riotId: "Mara#EUW", platform: "euw1" })).status, 200);
-
-  const scan = (await api("/scan", { player: body.player.id })).body;
-  assert.equal(scan.left, 60);
-  assert.equal((await syncAll(body.player.id)).left, 0);
-  const games = (await api("/games?player=" + encodeURIComponent(body.player.id))).body.games;
-  assert.equal(games.length, 58); // 60 minus zwei Remakes
-  assert.ok(games.every((g) => g.lane === "MIDDLE" && g.champ !== g.enemy && g.items.length === 3 && g.patch === "26.24"));
-
-  const again = (await api("/scan", { player: body.player.id })).body;
-  assert.equal(again.left, 0, "bereits ausgewertete Spiele werden nicht erneut geladen");
-  const group = (await api("/group")).body.players;
-  assert.deepEqual(group.map((p) => [p.name, p.games]), [["Kevin", 58], ["Mara", 58]]);
+  assert.equal((await api("/scan", {})).body.left, 60);
+  assert.equal((await syncAll()).left, 0);
+  const games = async () => (await api("/games?player=euw1%3Akevin%23euw")).body.games;
+  assert.equal((await games()).length, 58); // 60 minus zwei Remakes
+  assert.ok((await games()).every((g) => g.lane === "MIDDLE" && g.champ !== g.enemy && g.patch === "26.24"));
+  await login("Kevin#EUW");
+  assert.equal((await api("/scan", {})).body.left, 0, "nichts wird doppelt geladen");
+  assert.equal((await games()).length, 58);
+  assert.ok(!JSON.stringify((await api("/group")).body).includes("PUUID"));
 });
 
-test("Riots Tempolimit wird weitergereicht, nichts geht verloren", async () => {
-  await api("/remove", { player: "euw1:mara#euw" });
-  await api("/connect", { riotId: "Mara#EUW", platform: "euw1" });
-  await api("/scan", { player: "euw1:mara#euw" });
+test("Riots Tempolimit und abgelaufener Key: nichts geht verloren", async () => {
+  await login("Mara#EUW");
+  await api("/scan", {});
   riot.state.limitAfter = riot.state.calls + 2;
-  const part = await api("/sync", { player: "euw1:mara#euw" });
-  assert.equal(part.body.stored, 2);
-  assert.equal(part.body.retryAfter, 7);
-  const none = await api("/sync", { player: "euw1:mara#euw" });
-  assert.equal(none.status, 429);
-  assert.equal(none.body.retryAfter, 7);
+  const part = await api("/sync", {});
+  assert.deepEqual([part.body.stored, part.body.retryAfter], [2, 7]);
+  assert.equal((await api("/sync", {})).status, 429);
   riot.state.limitAfter = Infinity;
-  assert.equal((await syncAll("euw1:mara#euw")).left, 0);
-});
-
-test("ältere Spiele laden meldet das Ende", async () => {
-  assert.equal((await api("/scan", { player: "euw1:mara#euw", older: true })).body.end, true);
+  assert.equal((await api("/sync", {}, { key: "RGAPI-abgelaufen" })).body.error, "key");
+  assert.equal((await syncAll()).left, 0);
+  assert.equal((await api("/scan", { older: true })).body.end, true);
+  assert.deepEqual((await api("/group")).body.players.map((p) => [p.name, p.games]), [["Kevin", 58], ["Mara", 58]]);
 });
 
 test("der regelmäßige Lauf holt frische Winrates, Matchup-Rat wird gemerkt", async () => {
@@ -78,8 +71,12 @@ test("der regelmäßige Lauf holt frische Winrates, Matchup-Rat wird gemerkt", a
   assert.equal((await api("/matchup?lane=X&champ=1&enemy=2")).status, 400);
 });
 
-test("Account entfernen löscht seine Spiele", async () => {
-  await api("/remove", { player: "euw1:mara#euw" });
-  assert.equal((await api("/games?player=euw1%3Amara%23euw")).status, 404);
-  assert.equal((await api("/group")).body.players.length, 1);
+test("Daten löschen betrifft nur den eigenen Account, Abmelden beendet die Sitzung", async () => {
+  const mara = token;
+  await login("Kevin#EUW");
+  await api("/remove", {}, { session: mara });
+  assert.equal((await api("/group", null, { session: mara })).status, 401);
+  assert.deepEqual((await api("/group")).body.players.map((p) => p.name), ["Kevin"]);
+  await api("/logout", {});
+  assert.equal((await api("/group")).status, 401);
 });

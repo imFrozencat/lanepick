@@ -18,11 +18,11 @@ const icon = (id, dir = "c", alt = "") => sheets ? `<img src="${BLANK}" alt="${e
 // ---------- Zustand ----------
 const KEY = "lanepick";
 const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
-const S = { lane: "MIDDLE", enemy: 84, pool: {}, log: [], code: "", platform: "euw1", me: null, best: 0, onlyMine: false, notes: {}, ...saved,
+const S = { lane: "MIDDLE", enemy: 84, pool: {}, log: [], session: "", key: "", riotId: "", mine: null, platform: "euw1", me: null, best: 0, onlyMine: false, notes: {}, ...saved,
   pick: null, allies: [], foes: [], bans: [], show: 12, games: [], group: null, sync: null, msg: "", quiz: null, streak: 0 };
 const save = () => {
-  const { lane, enemy, pool, log, code, platform, me, best, onlyMine, notes } = S;
-  try { localStorage.setItem(KEY, JSON.stringify({ lane, enemy, pool, log, code, platform, me, best, onlyMine, notes })); } catch { /* privater Modus */ }
+  const { lane, enemy, pool, log, session, key, riotId, mine, platform, me, best, onlyMine, notes } = S;
+  try { localStorage.setItem(KEY, JSON.stringify({ lane, enemy, pool, log, session, key, riotId, mine, platform, me, best, onlyMine, notes })); } catch { /* privater Modus */ }
 };
 let champs = {}, items = {}, kits = {}, base = {}, lanes = {}, config = { live: false };
 const name = (id) => champs[id]?.name || "Unbekannt";
@@ -31,7 +31,7 @@ const pool = () => S.pool[S.lane] || [];
 
 const get = async (path) => { const r = await fetch(path); if (!r.ok) throw new Error(path); return r.json(); };
 async function api(path, body) {
-  const r = await fetch("api" + path, { method: body ? "POST" : "GET", headers: { "X-Group-Code": encodeURIComponent(S.code) }, body: body && JSON.stringify(body) });
+  const r = await fetch("api" + path, { method: body ? "POST" : "GET", headers: { "X-Session": S.session, ...(body && { "X-Riot-Key": S.key }) }, body: body && JSON.stringify(body) });
   const data = await r.json().catch(() => ({ message: "Der Server antwortet nicht richtig." }));
   if (!r.ok) throw Object.assign(new Error(data.message), data);
   return data;
@@ -111,7 +111,7 @@ function drawDetail(x) {
 const adviceCache = new Map();
 async function advice(champ) {
   const lane = S.lane, enemy = S.enemy, key = [lane, champ, enemy].join();
-  if (!config.live || !config.configured || !S.code || !enemy) return null;
+  if (!config.live || !S.session || !enemy) return null;
   if (!adviceCache.has(key)) adviceCache.set(key, api(`/matchup?lane=${lane}&champ=${champ}&enemy=${enemy}`).catch(() => (adviceCache.delete(key), null)));
   return adviceCache.get(key);
 }
@@ -194,22 +194,16 @@ const champBar = (r) => wrBar(r, esc(name(r.id)), icon(r.id));
 const msg = () => (S.msg ? `<p class="note bad" role="alert">${esc(S.msg)}</p>` : "");
 const me = () => S.group?.find((p) => p.id === S.me);
 
-const codeForm = () => `<form class="formbox" id="codeform"><label for="code">Gruppencode<input id="code" type="password" autocomplete="off" required></label>
-  <p>Den Code bekommst du von der Person, die diese Seite betreibt.</p><button class="main">Weiter</button></form>`;
-const connectForm = (t) => `<form class="formbox" id="connect"><h2>${t}</h2><div class="wide"><label for="riotid">Riot-ID<input id="riotid" type="text" placeholder="Name#EUW" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+const loginForm = (t) => `<form class="formbox" id="login"><h2>${t}</h2><div class="wide"><label for="riotid">Riot-ID<input id="riotid" type="text" value="${esc(S.riotId)}" placeholder="Name#EUW" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
   <label for="platform">Region<select id="platform">${(config.platforms || ["euw1"]).map((p) => `<option value="${esc(p)}" ${p === S.platform ? "selected" : ""}>${esc(p.replace(/\d$/, "").toUpperCase())}</option>`).join("")}</select></label></div>
-  <p>Es reicht die Riot-ID, ein Passwort brauchst du nicht. Die Seite liest nur deine öffentlichen Spiele.</p><button class="main">Verbinden</button></form>`;
-
-function setupNote() {
-  if (config.live && !config.configured) return `<p class="note bad">Auf dem Server fehlen noch der Riot-API-Key oder der Gruppencode. Danach lassen sich hier Accounts verbinden.</p>`;
-  if (config.live && !S.code) return codeForm();
-  return "";
-}
+  <label for="key">Dein Riot-API-Key<input id="key" type="password" placeholder="RGAPI-..." autocomplete="off" required></label>
+  <p>Den Key bekommst du kostenlos auf <a href="https://developer.riotgames.com" target="_blank" rel="noopener">developer.riotgames.com</a>. Der normale Key läuft nach 24 Stunden ab, ein „Personal API Key“ hält länger.</p>
+  <p>Key und Anmeldung merkt sich nur dieses Gerät. Der Server nutzt den Key zum Laden deiner Spiele und speichert ihn nicht. Dein Riot-Passwort brauchst du nie.</p><button class="main">Anmelden</button></form>`;
 
 function drawBilanz() {
   const v = $("v-bilanz"), p = me();
-  if (config.live && (setupNote() || !p)) {
-    v.innerHTML = `<h1>Deine Bilanz</h1><p>Verbinde einmal deinen Account. Danach kennt die Seite deine Winrates je Lane, Champion und Gegner.</p>${msg()}${setupNote() || connectForm("Account verbinden")}`;
+  if (config.live && !p) {
+    v.innerHTML = `<h1>Deine Bilanz</h1><p>Melde dich einmal an. Danach kennt die Seite deine Winrates je Lane, Champion und Gegner.</p>${msg()}${S.session && !S.msg ? "<p>Wird geladen.</p>" : loginForm("Anmelden")}`;
     return;
   }
   const all = games(), work = focus(all), rows = all.filter((g) => g.lane === S.lane), t = tally(rows);
@@ -218,8 +212,8 @@ function drawBilanz() {
   const sync = S.sync ? `<div class="note" role="status">${S.sync.wait ? `Riot bremst kurz, weiter in ${S.sync.wait} s.` : "Spiele werden geladen."} ${nf(S.sync.done)} von ${nf(S.sync.total)}<progress max="${S.sync.total || 1}" value="${S.sync.done}"></progress></div>` : "";
   const byEnemy = summary(rows, "enemy").filter((r) => r.n >= 3);
   const hard = byEnemy.filter((r) => r.wr < 50).sort((a, b) => a.wr - b.wr || b.n - a.n).slice(0, 6), easy = byEnemy.filter((r) => r.wr >= 50).sort((a, b) => b.wr - a.wr || b.n - a.n).slice(0, 6);
-  v.innerHTML = `${head}${msg()}${sync}
-    ${p ? `<div class="row"><button class="main" data-act="refresh" ${S.sync ? "disabled" : ""}>Neue Spiele laden</button><button data-act="older" ${S.sync ? "disabled" : ""}>Ältere Spiele laden</button><button class="ghost" data-act="switch">Anderer Account</button></div>` : ""}
+  v.innerHTML = `${head}${msg()}${S.badKey ? loginForm("Neuen API-Key eintragen") : ""}${sync}
+    ${p && p.id !== S.mine ? `<div class="row"><button class="main" data-use="${esc(S.mine)}">Zurück zu meinem Account</button></div>` : p ? `<div class="row"><button class="main" data-act="refresh" ${S.sync ? "disabled" : ""}>Neue Spiele laden</button><button data-act="older" ${S.sync ? "disabled" : ""}>Ältere Spiele laden</button><button class="ghost" data-act="logout">Abmelden</button></div>` : ""}
     ${work.length ? `<h3>Daran kannst du arbeiten</h3><ol class="goals">${work.map(([t, x]) => `<li>${esc(t)}<p style="font-weight:400">${esc(x)}</p></li>`).join("")}</ol>` : ""}
     ${all.length ? `<div class="two"><section><h3>Deine Lanes</h3><ol class="bars txt">${LANES.map(([id, n]) => [n, tally(all.filter((g) => g.lane === id))]).filter(([, r]) => r.n).map(([n, r]) => wrBar(r, n)).join("")}</ol></section>
       <section><h3>Lane im Detail</h3><div class="row">${LANES.map(([id, n]) => `<button data-lane="${id}" aria-pressed="${id === S.lane}" class="${id === S.lane ? "main" : ""}">${n}</button>`).join("")}</div>
@@ -230,28 +224,28 @@ function drawBilanz() {
 }
 
 async function runSync(older = false) {
-  if (S.sync || !S.me) return;
-  const id = S.me;
+  if (S.sync || !S.mine) return;
+  const id = S.mine;
   S.msg = ""; S.sync = { done: 0, total: 0, wait: 0 }; draw();
   const pause = async (sec) => { for (let s = sec; s > 0; s--) { S.sync.wait = s; drawIf("bilanz"); await new Promise((r) => setTimeout(r, 1000)); } S.sync.wait = 0; };
   try {
     let scan;
-    while (!scan) try { scan = await api("/scan", { player: id, older }); } catch (e) { if (e.error !== "wait") throw e; await pause(e.retryAfter); }
+    while (!scan) try { scan = await api("/scan", { older }); } catch (e) { if (e.error !== "wait") throw e; await pause(e.retryAfter); }
     if (older && scan.end) S.msg = "Riot liefert keine älteren Spiele mehr.";
     S.sync.total = scan.left;
     let left = scan.left, turn = 0;
-    while (left > 0 && S.me === id) {
+    while (left > 0 && S.mine === id) {
       try {
-        const r = await api("/sync", { player: id });
+        const r = await api("/sync", {});
         left = r.left; S.sync.total = Math.max(S.sync.total, left); S.sync.done = S.sync.total - left;
         if (++turn % 3 === 0) await loadGames();
         drawIf("bilanz");
         if (r.retryAfter && left) await pause(r.retryAfter);
       } catch (e) { if (e.error !== "wait") throw e; await pause(e.retryAfter); }
     }
-  } catch (e) { S.msg = e.message; }
+  } catch (e) { S.msg = e.message; S.badKey = e.error === "key"; if (e.error === "session") S.session = ""; }
   S.sync = null;
-  await Promise.all([loadGames(), loadGroup(), loadLive()]).catch(() => {});
+  await Promise.all([loadGames(), loadGroup()]).catch(() => {});
   draw();
 }
 const loadGames = async () => { const id = S.me; const r = id ? (await api("/games?player=" + encodeURIComponent(id))).games : []; if (id === S.me) S.games = r; };
@@ -261,13 +255,15 @@ const loadLive = async () => { const live = await api("/meta"); lanes = mergeMet
 async function enter() {
   try {
     await loadGroup();
-    if (S.me && !me()) S.me = null;
-    await Promise.all([loadGames(), loadLive()]);
+    if (!me()) S.me = S.mine;
+    await loadGames();
     S.msg = "";
-  } catch (e) { S.msg = e.message; if (e.error === "code") S.code = ""; }
+  } catch (e) { S.msg = e.message; if (e.error === "session") S.session = ""; }
   save(); draw();
-  if (me()?.todo > 0) runSync();
+  if (S.group?.find((x) => x.id === S.mine)?.todo > 0) runSync();
 }
+
+const forget = () => Object.assign(S, { session: "", key: "", mine: null, me: null, games: [], group: null, badKey: false });
 
 // ---------- Gruppe ----------
 const groupGames = new Map();
@@ -277,13 +273,12 @@ async function drawGruppe() {
     v.innerHTML = `<h1>Eure Gruppe</h1><p>Hier stehen später alle verbundenen Accounts mit ihren Lanes, besten Champions und Winrates. Dafür braucht die Seite ihren eigenen Server. Diese Vorschau hat keinen und zeigt deshalb nur Draft und Training.</p>`;
     return;
   }
-  if (setupNote()) { v.innerHTML = `<h1>Eure Gruppe</h1>${msg()}${setupNote()}`; return; }
+  if (!S.session) { v.innerHTML = `<h1>Eure Gruppe</h1>${msg()}<p>Nach der Anmeldung siehst du hier alle, die sich auf dieser Seite angemeldet haben.</p>${loginForm("Anmelden")}`; return; }
   const list = S.group || [];
-  v.innerHTML = `<h1>Eure Gruppe</h1>${msg()}<p>Wähl aus, für wen der Draft rechnen soll. Mit dem Einladungslink kommen die anderen ohne Code-Eingabe auf die Seite.</p>
-    <div class="row"><button data-act="invite">Einladungslink kopieren</button><span id="invited" role="status"></span></div>
+  v.innerHTML = `<h1>Eure Gruppe</h1>${msg()}<p>Wähl aus, für wen der Draft rechnen soll. Schick den anderen den Link, sie melden sich dort selbst an.</p>
+    <div class="row"><button data-act="invite">Link kopieren</button><span id="invited" role="status"></span></div>
     <ol class="people">${list.map((p) => `<li><div><b>${esc(p.name)}</b><span class="soft">#${esc(p.tag)}</span></div><div>${p.tier ? `${esc(p.tier[0] + p.tier.slice(1).toLowerCase())} ${esc(p.division)}` : "Ohne Rang"}<br><span class="soft">${nf(p.games)} Spiele</span></div>
-      <div class="mini" data-top="${esc(p.id)}"></div><div class="row"><button data-use="${esc(p.id)}" class="${p.id === S.me ? "main" : ""}">${p.id === S.me ? "Ausgewählt" : "Auswählen"}</button><button class="ghost" data-remove="${esc(p.id)}">Entfernen</button></div></li>`).join("") || `<li>Noch ist niemand verbunden.</li>`}</ol>
-    ${connectForm("Account hinzufügen")}`;
+      <div class="mini" data-top="${esc(p.id)}"></div><div class="row"><button data-use="${esc(p.id)}" class="${p.id === S.me ? "main" : ""}">${p.id === S.me ? "Ausgewählt" : "Auswählen"}</button>${p.id === S.mine ? `<button class="ghost" data-remove="1">Meine Daten löschen</button>` : ""}</div></li>`).join("") || `<li>Noch ist niemand verbunden.</li>`}</ol>`;
   for (const p of list) {
     if (!groupGames.has(p.id + p.games)) groupGames.set(p.id + p.games, api("/games?player=" + encodeURIComponent(p.id)).then((r) => r.games).catch(() => []));
     const top = summary(await groupGames.get(p.id + p.games), "champ").slice(0, 5);
@@ -331,11 +326,11 @@ const ACTIONS = {
   reset: () => Object.assign(S, { enemy: null, allies: [], foes: [], bans: [], pick: null }),
   undo: () => { S.log = S.log.slice(1); },
   refresh: () => void runSync(), older: () => void runSync(true),
-  switch: () => { S.me = null; S.games = []; },
+  logout: async () => { await api("/logout", {}).catch(() => {}); forget(); },
   next: () => { S.quiz = null; },
   invite: async () => {
-    const link = `${location.origin}${location.pathname}#einladung-${encodeURIComponent(S.code)}`;
-    try { await navigator.clipboard.writeText(link); $("invited").textContent = "Kopiert. Der Link enthält den Gruppencode."; } catch { $("invited").textContent = link; }
+    const link = location.origin + location.pathname;
+    try { await navigator.clipboard.writeText(link); $("invited").textContent = "Kopiert."; } catch { $("invited").textContent = link; }
     return false;
   },
 };
@@ -361,11 +356,11 @@ document.addEventListener("click", async (e) => {
     S.streak = S.quiz.answer === S.quiz.right ? S.streak + 1 : 0;
     S.best = Math.max(S.best, S.streak);
   }
-  else if (d.use) { S.me = d.use; S.games = []; save(); draw(); await loadGames().catch((x) => (S.msg = x.message)); if (me()?.todo) runSync(); }
+  else if (d.use) { S.me = d.use; S.games = []; save(); draw(); await loadGames().catch((x) => (S.msg = x.message)); }
   else if (d.remove) {
-    if (armed !== d.remove) { armed = d.remove; b.textContent = "Wirklich entfernen?"; return; }
+    if (armed !== d.remove) { armed = d.remove; b.textContent = "Wirklich löschen?"; return; }
     armed = null;
-    try { await api("/remove", { player: d.remove }); if (S.me === d.remove) { S.me = null; S.games = []; } await loadGroup(); } catch (x) { S.msg = x.message; }
+    try { await api("/remove", {}); forget(); } catch (x) { S.msg = x.message; }
   }
   else if (d.act) { if ((await ACTIONS[d.act]()) === false) return; }
   else return;
@@ -376,51 +371,25 @@ const currentPick = () => Number(document.querySelector('#ranking [aria-pressed=
 document.addEventListener("submit", async (e) => {
   e.preventDefault();
   const button = e.target.querySelector("button");
-  if (e.target.id === "codeform") { S.code = $("code").value.trim(); button.disabled = true; return enter(); }
-  if (e.target.id !== "connect") return;
-  const riotId = $("riotid").value, platform = $("platform").value;
-  button.disabled = true; button.textContent = "Wird verbunden";
+  if (e.target.id !== "login") return;
+  const riotId = $("riotid").value.trim(), platform = $("platform").value;
+  Object.assign(S, { riotId, platform, key: $("key").value.trim() });
+  button.disabled = true; button.textContent = "Wird angemeldet";
   try {
-    const { player } = await api("/connect", { riotId, platform });
-    S.platform = platform; S.msg = "";
-    // In der Gruppenansicht fügt man oft andere hinzu; der eigene Account bleibt dann ausgewählt.
-    if (!S.me || view() === "bilanz") { S.me = player.id; S.games = []; }
-    save(); await loadGroup();
-    if (S.me === player.id) { location.hash = "#bilanz"; runSync(); } else { draw(); backgroundSync(player.id); }
-  } catch (x) {
-    S.msg = x.message; draw();
-    if ($("riotid")) $("riotid").value = riotId;
-  }
+    const { session, player } = await api("/login", { riotId, platform });
+    Object.assign(S, { session, mine: player.id, me: player.id, games: [], msg: "", badKey: false });
+    save(); await enter();
+    location.hash = "#bilanz"; runSync();
+  } catch (x) { S.msg = x.message; draw(); }
 });
-async function backgroundSync(id) {
-  try {
-    await api("/scan", { player: id });
-    for (let left = 1; left > 0; ) {
-      const r = await api("/sync", { player: id }).catch((x) => { if (x.error === "wait") return { left: 1, retryAfter: x.retryAfter }; throw x; });
-      left = r.left;
-      if (r.retryAfter && left) await new Promise((ok) => setTimeout(ok, r.retryAfter * 1000));
-    }
-  } catch (x) { S.msg = x.message; }
-  await loadGroup().catch(() => {}); drawIf("gruppe");
-}
 $("search").addEventListener("input", drawGrid);
 $("search").addEventListener("keydown", (e) => { if (e.key === "Enter") { const b = $("grid").querySelector("button"); if (b && $("search").value) choose(Number(b.dataset.champ)); } });
 $("picker").addEventListener("click", (e) => { if (e.target === $("picker")) $("picker").close(); });
 $("onlymine").addEventListener("change", (e) => { S.onlyMine = e.target.checked; S.pick = null; save(); draw(); });
-addEventListener("hashchange", () => { if (!invite()) { S.msg = ""; draw(); scrollTo(0, 0); } });
-function invite() {
-  const m = location.hash.match(/^#einladung-(.+)$/);
-  if (!m) return false;
-  S.code = decodeURIComponent(m[1]); save();
-  history.replaceState(null, "", location.pathname + "#bilanz");
-  if (config.live) enter();
-  return true;
-}
-
+addEventListener("hashchange", () => { S.msg = ""; draw(); scrollTo(0, 0); });
 [champs, items, kits, base, config] = await Promise.all([get("data/champs.json"), get("data/items.json"), get("data/kits.json"), get("data/meta.json"),
   get("api/config").then((c) => (c.live ? c : { live: false })).catch(() => ({ live: false }))]);
 lanes = mergeMeta(base, null);
-const invited = config.live && invite();
 $("source").innerHTML = `Winrates und Builds: <a href="https://op.gg">OP.GG</a>, Patch ${esc(base.patch)}, Stand ${esc(base.date)}.${config.live ? " Der Server frischt sie laufend auf." : ""}`;
 draw();
-if (config.live && config.configured && S.code && !invited) enter();
+if (config.live) { loadLive().then(draw, () => {}); if (S.session) enter(); }
