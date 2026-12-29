@@ -1,9 +1,10 @@
 import { LANES, mergeMeta, rank, duo, teamNeeds, matchup, versus, summary, tally } from "./score.js";
 import { adapt, ownItems } from "./items.js";
-import { gameplan, focus, duoPlan } from "./plan.js";
+import { gameplan, focus, duoPlan, keySpell } from "./plan.js";
 import { readTimeline, laneStats, laneResult, jungleHeat, ZONES } from "./laning.js";
 import { route, phaseAt, tracking } from "./jungle.js";
 import { review, bans, GOALS, progress, suggestGoal, together, botDuos, patchCheck } from "./coach.js";
+import { rate, word } from "./augs.js";
 import { answer, noteList } from "./notes.js";
 import { makeQuestion, KINDS } from "./quiz.js";
 import { fromLive, PARTNER } from "./live.js";
@@ -29,11 +30,11 @@ const runeList = (label, list) => (list?.length ? `<h4>${label}</h4><ul class="i
 // ---------- Zustand ----------
 const KEY = "lanepick";
 const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
-const S = { lane: "MIDDLE", enemy: 84, pool: {}, log: [], session: "", key: "", riotId: "", keyType: "temp", keyAt: 0, mine: null, platform: "euw1", me: null, best: 0, onlyMine: false, notes: {}, auto: null, tl: {}, liveOn: true, helper: false, goal: "", seen: "", foesSeen: {}, picksSeen: {}, ...saved, look: { ...LOOK, ...saved.look },
+const S = { lane: "MIDDLE", enemy: 84, pool: {}, log: [], session: "", key: "", riotId: "", keyType: "temp", keyAt: 0, mine: null, platform: "euw1", me: null, best: 0, onlyMine: false, notes: {}, auto: null, tl: {}, liveOn: true, helper: false, goal: "", seen: "", foesSeen: {}, picksSeen: {}, augs: {}, ...saved, look: { ...LOOK, ...saved.look },
   pick: null, allies: [], foes: [], bans: [], aram: null, aug: null, draftNote: "", dtab: "picks", mate: null, foe2: null, quizKind: "", live: null, liveKey: "", tryKey: "", tab: "lane", jgl: null, start: "", minute: 3, tlJob: null, show: 6, games: [], group: null, sync: null, msg: "", quiz: null, streak: 0 };
 const save = () => {
-  const { lane, enemy, pool, log, session, key, riotId, keyType, keyAt, mine, platform, me, best, onlyMine, notes, look, auto, tl, liveOn, helper, goal, seen, foesSeen, picksSeen } = S;
-  try { localStorage.setItem(KEY, JSON.stringify({ lane, enemy, pool, log, session, key, riotId, keyType, keyAt, mine, platform, me, best, onlyMine, notes, look, auto, tl, liveOn, helper, goal, seen, foesSeen, picksSeen })); } catch { /* privater Modus */ }
+  const { lane, enemy, pool, log, session, key, riotId, keyType, keyAt, mine, platform, me, best, onlyMine, notes, look, auto, tl, liveOn, helper, goal, seen, foesSeen, picksSeen, augs } = S;
+  try { localStorage.setItem(KEY, JSON.stringify({ lane, enemy, pool, log, session, key, riotId, keyType, keyAt, mine, platform, me, best, onlyMine, notes, look, auto, tl, liveOn, helper, goal, seen, foesSeen, picksSeen, augs })); } catch { /* privater Modus */ }
 };
 let patch = null, champs = {}, icons = {}, items = {}, kits = {}, base = {}, lanes = {}, config = { live: false };
 const name = (id) => champs[id]?.name || "Unbekannt";
@@ -115,7 +116,7 @@ function drawDraft() {
   const inTeam = team(S.allies, mate(), foe2(), S.foes).length, count = { bans: S.bans.length, team: inTeam };
   $("dtabs").innerHTML = [["picks", "Picks"], ["bans", "Bans"], ["team", "Team"], ["build", "Build"]].map(([k, n]) => `<button data-dtab="${k}" aria-pressed="${S.dtab === k}">${n}${count[k] ? ` <small>${count[k]}</small>` : ""}</button>`).join("");
   document.querySelectorAll("[data-panel]").forEach((e) => (e.hidden = e.dataset.panel !== S.dtab));
-  $("mine").innerHTML = sel ? `${art(sel.champ)}<div><small>${sel.champ === S.pick ? "Dein Pick" : "Bester Pick für dich"}</small><h2>${esc(name(sel.champ))}</h2><small><span class="big num">${pct(sel.wr)}</span> geschätzt</small><button data-pick="me">Pick wechseln</button></div>` : `<div><h2>Noch kein Pick</h2><button class="main" data-pick="me">Champion wählen</button></div>`;
+  $("mine").innerHTML = sel ? `${art(sel.champ)}<div><small>${sel.champ === S.pick ? "Dein Pick" : "Bester Pick für dich"}</small><h2>${esc(name(sel.champ))}</h2><small><span class="big num">${pct(sel.wr)}</span> geschätzt</small><button data-pick="me">Pick wechseln</button>${S.enemy ? `<a class="button main" href="#spielplan">Zum Spielplan</a>` : ""}</div>` : `<div><h2>Noch kein Pick</h2><button class="main" data-pick="me">Champion wählen</button></div>`;
   const near = [...new Set([...(S.picksSeen[S.lane] || []), ...list.slice(0, 8).map((x) => x.champ)])].filter((id) => list.some((x) => x.champ === id)).slice(0, 10), order = list.filter((x) => near.includes(x.champ));
   $("flip").innerHTML = order.map((x) => `<button data-choose="${x.champ}" aria-pressed="${x === sel}">${icon(x.champ)}<span>${esc(name(x.champ))}<small class="num">${pct(x.wr)}</small></span></button>`).join("");
   drawDetail(sel);
@@ -273,6 +274,7 @@ function drawPlan() {
   const key = [S.lane, id, S.enemy].join(), a = planAdvice.key === key ? planAdvice.data : null;
   const side = (c, cid, pick, text) => `<div class="vside ${pick === "enemy" ? "is-foe" : "is-me"}">${art(cid)}<div><small>${text}</small><b>${esc(c?.name || "Noch offen")}</b><button data-pick="${pick}">${c ? "Wechseln" : "Wählen"}</button></div></div>`;
   const head = (mid) => `<section class="versus">${side(me, id, "me", `Du, ${laneName[S.lane]}`)}<div class="mid">${mid}</div>${side(foe, S.enemy, "enemy", "Gegner")}</section>`;
+  if (me && !foe) return drawHalfPlan(v, id, me, my, head);
   if (!m) { top("Spielplan"); return void (v.innerHTML = head("<b>VS</b>") + `<p class="note">Wähl zwei verschiedene Champions, dann entsteht hier dein Spielplan.</p>`); }
   const own = games().filter((g) => g.lane === S.lane && g.enemy === S.enemy), rec = laneStats(own, S.tl), vs = tally(own);
   const p = gameplan({ lane: S.lane, me, foe, wr: m.wr, my, their, kits: { me: kits[id], foe: kits[S.enemy] }, items, advice: a, record: rec });
@@ -301,6 +303,13 @@ function drawPlan() {
       <ol class="notes">${noteList(S.notes[note]).map((x, i) => { const a2 = answer(x.t, { me, foe, meKit: kits[id], foeKit: kits[S.enemy], lane: S.lane, items, plan: p }); return `<li><div><p class="quote">${esc(x.t)}</p><button data-unnote="${i}" data-key="${note}" aria-label="Notiz löschen: ${esc(x.t.slice(0, 40))}">Löschen</button></div>${a2.tips.map(([h, t]) => `<h4>${esc(h)}</h4><p>${rich(t)}</p>`).join("")}</li>`; }).join("")}</ol>
       <p class="soft">Notizen bleiben in diesem Browser. Die Tipps kommen aus Skill-Daten und Faustregeln der Seite, nicht von einer KI. Zeiten gelten für Normal und Ranked in Season 2026, Item-Zeitpunkte sind Schätzungen.</p></section>`;
   if (planAdvice.key !== key) advice(id).then((data) => { planAdvice = { key, data }; if (data && !document.activeElement?.matches("#note")) drawIf("spielplan"); });
+}
+// Noch kein Gegner bekannt, zum Beispiel mitten in der Champ Select: Alles zeigen, was schon feststeht.
+function drawHalfPlan(v, id, me, my, head) {
+  const likely = Object.entries(lanes[S.lane]).filter(([c]) => Number(c) !== id && !team(S.bans, S.allies, mate(), foe2()).includes(Number(c))).sort((a, b) => b[1].n - a[1].n).slice(0, 8).map(([c]) => ({ id: Number(c), ...matchup(lanes, S.lane, id, Number(c)) }));
+  top(`Spielplan für ${me.name}`, S.live?.phase === "select" ? "Der Gegner fehlt noch. Sobald er zu sehen ist, füllt sich der Rest von selbst." : "Wähl deinen Gegner, dann kommt der Rest dazu.");
+  v.innerHTML = `${head("<b>VS</b>")}<div class="tabbody">${duoBox(id)}<section class="box"><h3>Diese Gegner kommen am häufigsten</h3><div class="likely">${likely.map((x) => `<button data-foe="${x.id}">${icon(x.id)}<span>${esc(name(x.id))}<small class="num ${tone(x.wr - 50)}">${pct(x.wr)} für dich</small></span></button>`).join("")}</div></section>
+    <div class="grid2">${spells(me, kits[id], keySpell(kits[id]), my?.build?.order, "Diesen Skill aufheben")}${kits[id]?.me?.length ? `<section class="box"><h3>Mit ${esc(me.name)}</h3><ul class="tips">${kits[id].me.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></section>` : ""}</div>${buildBox(me, my?.build, false)}</div>`;
 }
 function duoBox(id) {
   const other = PARTNER[S.lane];
@@ -558,14 +567,18 @@ function takeLive(live) {
       if (live.me.c) S.aram = live.me.c;
       if (fresh) location.hash = "#" + live.mode;
     } else if (live.mode === "rift") {
-      const d = fromLive(live, lanes, S.lane);
-      Object.assign(S, { lane: d.lane, mate: d.mate, foe2: d.foe2, allies: d.allies, foes: d.foes, bans: d.bans, pick: d.pick || S.pick, enemy: d.enemy, jgl: d.jgl });
+      // Eigene Klicks bleiben stehen, bis sich dein Pick im Client wirklich ändert. Der Pick vom letzten Game verschwindet.
+      const d = fromLive(live, lanes, S.lane), before = was?.me?.c || null;
+      Object.assign(S, { lane: d.lane, mate: d.mate, foe2: d.foe2, allies: d.allies, foes: d.foes, bans: d.bans, pick: d.pick !== before || fresh ? d.pick : S.pick, enemy: d.enemy, jgl: d.jgl });
       // Erst bannen, dann picken: Der Draft springt mit, sobald der erste Gegner zu sehen ist.
       const seen = live.foes.some((f) => f.c);
       if (live.phase === "select" && (fresh || seen !== Boolean(was?.foes?.some((f) => f.c)))) S.dtab = seen ? "picks" : "bans";
       if (fresh) location.hash = live.phase === "game" && d.pick && d.enemy ? "#spielplan" : "#draft";
     }
   }
+  // Neues Game, neue Augments
+  if (live?.phase === "select" && was?.phase !== "select" || !live && was?.phase === "game") S.augs = {};
+  save();
   redraw();
 }
 // Nach einem Update der Seite: im Hintergrund neu laden wäre störend, deshalb ein Hinweis.
@@ -634,6 +647,11 @@ function drawTraining() {
 
 // ---------- ARAM und Arena ----------
 const fun = { aram: null, arena: null };
+let augTags = null;
+// Genommene und gerade angebotene Augments, je Modus und Champion.
+const augState = (mode) => (S.augs[mode]?.c === S.aram ? S.augs[mode] : { c: S.aram, own: [], offer: [] });
+const setAugs = (mode, change) => { S.augs = { ...S.augs, [mode]: { ...augState(mode), ...change } }; save(); };
+const rated = (mode, id) => rate(id, { champ: S.aram, own: augState(mode).own, tags: augTags, scored: mode === "aram", score: mode === "aram" ? fun.aram.champs[S.aram].aug.find((a) => a[0] === id)?.[1] ?? null : null });
 let augQuery = "";
 const plainText = (s) => s.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
 const RARITY = ["Silver", "Gold", "Prismatic"];
@@ -643,39 +661,55 @@ async function drawFun(mode) {
   top(arena ? "Arena und Augments" : "ARAM und Augments", arena ? "Was zu deinem Champion passt, getrennt von deiner Bilanz" : "Eigene Empfehlungen für ARAM: Mayhem, getrennt von deiner Bilanz");
   if (!fun[mode]) {
     v.innerHTML = `<div class="main-col"><p>Wird geladen.</p></div>`;
-    try { fun[mode] = await get(`data/${mode}.json`); } catch { v.innerHTML = `<div class="main-col"><p class="note">Die Daten ließen sich nicht laden. Lade die Seite neu.</p></div>`; return; }
+    try { [fun[mode], augTags] = await Promise.all([get(`data/${mode}.json`), augTags || get("data/augs.json")]); } catch { v.innerHTML = `<div class="main-col"><p class="note">Die Daten ließen sich nicht laden. Lade die Seite neu.</p></div>`; return; }
     if (view() !== mode) return;
   }
   const data = fun[mode], all = arena ? [] : Object.entries(data.champs).map(([id, c]) => ({ id: Number(id), ...c })).sort((a, b) => b.wr - a.wr || a.rank - b.rank);
   // Ohne Auswahl steht der eigene Lieblings-Champion vorn.
+  S.aram ??= S.augs[mode]?.c;
   if (!data.champs[S.aram]) S.aram = S.auto?.tone && data.champs[S.auto.tone] ? S.auto.tone : all[0]?.id ?? 84;
   const c = data.champs[S.aram], n = esc(name(S.aram));
   v.innerHTML = `<aside><div class="foe">${art(S.aram)}<div><small>Du spielst</small><h2>${n}</h2>${arena ? "" : `<small>${pct(c.wr, 0)} Winrate in ARAM, Platz ${c.rank}</small>`}<button data-pick="aram">Champion wechseln</button></div></div>
-      <label for="augq" class="find">Augment suchen<input id="augq" type="search" value="${esc(augQuery)}" placeholder="Name oder Wirkung" autocomplete="off"></label>
-      ${arena ? "" : `<p class="soft">Tipp auf ein Augment, um zu sehen, mit wem es am besten läuft.</p>
-      <h3>Stark in ARAM</h3><ol class="thumbs">${all.slice(0, 8).map((x) => `<li><button class="t" data-aram="${x.id}" aria-label="${esc(name(x.id))}, ${pct(x.wr, 0)}" title="${esc(name(x.id))}, ${pct(x.wr, 0)}" aria-pressed="${x.id === S.aram}">${art(x.id)}</button></li>`).join("")}</ol>`}</aside>
-    <div class="main-col"><section id="augs" aria-live="polite"></section>
+      <label for="augq" class="find">Augment suchen<input id="augq" type="search" value="${esc(augQuery)}" placeholder="Name, dann Enter" autocomplete="off" enterkeyhint="done"></label>
+      <p class="soft">Enter legt den ersten Treffer zu den angebotenen. So sind drei Karten in Sekunden verglichen.</p>
+      ${arena ? "" : `<h3>Stark in ARAM</h3><ol class="thumbs">${all.slice(0, 8).map((x) => `<li><button class="t" data-aram="${x.id}" aria-label="${esc(name(x.id))}, ${pct(x.wr, 0)}" title="${esc(name(x.id))}, ${pct(x.wr, 0)}" aria-pressed="${x.id === S.aram}">${art(x.id)}</button></li>`).join("")}</ol>`}</aside>
+    <div class="main-col"><section id="myaugs" class="box" aria-live="polite"></section><section id="augs" aria-live="polite"></section>
       ${arena ? `<h3>Prismatic Items für ${n}</h3><ul class="items">${c.special.map((x) => itemLi(x)).join("")}</ul><h3>Übliche Items, die es auch in Arena gibt</h3><ul class="items">${c.items.map((x) => itemLi(x)).join("")}</ul>
       <div class="grid2"><section class="box"><h3>Runde für Runde</h3><ul class="tips"><li>Nimm zuerst Augments, die zu deinem Hauptschaden passen, danach Überleben oder Mobility.</li><li>Zwei Augments mit derselben Idee sind meist stärker als zwei gute, die nichts miteinander zu tun haben.</li><li>Rerolle, wenn keines der drei Augments zu deinem Kit passt.</li></ul></section><section class="box"><h3>Im 2v2</h3><ul class="tips"><li>Fokussiert zusammen ein Ziel. Ein früher Kill entscheidet die meisten Runden.</li><li>Heb deinen wichtigsten Cooldown auf, bis der Gegner seinen Escape benutzt hat.</li><li>Achte auf den Feuerring: Wer in der Mitte steht, bestimmt das Ende der Runde.</li></ul></section></div>
-      <p class="soft">Einschätzung nach Champion-Kit und Beschreibung, ohne Winrates: Riot erlaubt keine Winrates für Augments und Arena-Items. „X“ steht für Werte, die vom Level abhängen. Daten von Community Dragon, Stand ${esc(data.date)}.</p>`
+      <p class="soft">1 bis 100 ist unsere Einschätzung nach Champion-Kit, Beschreibung und deinen bisherigen Augments, 100 ist perfekt. Es sind keine Winrates: Riot erlaubt keine Winrates für Augments und Arena-Items. „X“ steht für Werte, die vom Level abhängen. Daten von Community Dragon, Stand ${esc(data.date)}.</p>`
       : `<h3>Build für ${n} in ARAM</h3><ul class="items">${c.items.map((x) => itemLi(x)).join("")}</ul>${runeList("Runes", c.runes)}${c.skills ? `<p><b>Skill Max:</b> ${esc(c.skills)}</p>` : ""}
-      <p class="soft">Die Wertung kommt von OP.GG, höher ist besser, Stand ${esc(data.date)}. Sie ist keine Winrate. OP.GG gibt über diese Schnittstelle nur Augments ab Stufe 3 heraus. Fehlt ein Augment in der Liste, kann es trotzdem sehr gut sein. Die ARAM-Winrate und der Build gelten für ARAM allgemein.</p>`}</div>`;
+      <p class="soft">1 bis 100 ist unsere Einschätzung, 100 ist perfekt. Sie ist keine Winrate, sondern verbindet die Wertung von OP.GG (Stand ${esc(data.date)}) mit deinem Kit und deinen bisherigen Augments. Augments mit „nur Kit“ kennt OP.GG hier nicht, die können auch besser sein. Die ARAM-Winrate und der Build gelten für ARAM allgemein.</p>`}</div>`;
   drawAugs();
+}
+const augWhy = (r, data) => [r.known && r.score >= 70 && !r.ok.length ? "Bei OP.GG für diesen Champion hoch bewertet" : "", r.ok.length ? `Passt zu: ${r.ok.slice(0, 3).join(", ")}` : "", ...r.with.slice(0, 2).map(([o, t]) => `Mit ${data.augs[o]?.[0]}: ${t}`), r.safe ? "Gibt dir Schutz, der noch fehlt" : "", r.miss.length ? `Braucht ${r.miss.slice(0, 2).join(", ")}` : ""].filter(Boolean).map(esc).join(". ");
+const mark = (s) => `<strong class="mark ${s >= 70 ? "hi" : s >= 40 ? "" : "lo"}"><b class="num">${s}</b><small>${word(s)}</small></strong>`;
+function drawMyAugs(mode, data) {
+  const st = augState(mode), offer = st.offer.filter((id) => data.augs[id]).map((id) => rated(mode, id)).sort((a, b) => b.score - a.score), own = st.own.filter((id) => data.augs[id]), nm = (id) => esc(data.augs[id][0]);
+  $("myaugs").innerHTML = `<h2>Deine Augments</h2>${own.length ? `<ul class="own">${own.map((id) => `<li>${icon(id, "a")}<span>${nm(id)}</span><button data-augdrop="${id}" aria-label="${nm(id)} entfernen">Entfernen</button></li>`).join("")}</ul>` : `<p class="soft">Noch keins. Tipp bei einem Augment auf „Habe ich“, dann rechnen alle Wertungen damit weiter.</p>`}
+    <h3>Gerade angeboten</h3>${offer.length ? `<ol class="offer">${offer.map((r, i) => `<li class="${i === 0 && offer.length > 1 && r.score >= 45 ? "best" : ""}">${icon(r.id, "a")}<div><b>${nm(r.id)}</b>${i === 0 && offer.length > 1 && r.score >= 45 ? ` <span class="tag up">Passt am besten</span>` : ""}<small>${augWhy(r, data) || "Allgemein nützlich, ohne besondere Verbindung zu deinem Kit"}</small></div>${mark(r.score)}<button class="${i === 0 && r.score >= 45 ? "main" : ""}" data-augtake="${r.id}">Genommen</button><button data-augdrop="${r.id}" aria-label="${nm(r.id)} nicht mehr angeboten">Weg</button></li>`).join("")}</ol>${offer.length > 1 && offer[0].score < 45 ? "<p>Keins davon passt richtig. Hast du einen Reroll, nutz ihn.</p>" : ""}` : `<p class="soft">Trag die Karten ein, die dir das Spiel gerade zeigt. Dann steht hier, welche am besten passt.</p>`}
+    ${own.length || offer.length ? `<button data-act="augreset">Neues Game, Augments leeren</button>` : ""}`;
 }
 function drawAugs() {
   const mode = view(), data = fun[mode];
-  if (!data || !$("augs")) return;
-  const arena = mode === "arena", q = plainText(augQuery), mine = data.champs[S.aram].aug, hit = ([id]) => !q || plainText(data.augs[id].join(" ")).includes(q), n = esc(name(S.aram));
-  const li = ([id, x]) => { const open = !arena && S.aug === id, a = data.augs[id];
+  if (!data || !augTags || !$("augs")) return;
+  drawMyAugs(mode, data);
+  const arena = mode === "arena", q = plainText(augQuery), st = augState(mode), n = esc(name(S.aram));
+  const li = (r) => { const id = r.id, open = !arena && S.aug === id, a = data.augs[id];
     const best = open ? Object.entries(data.champs).map(([c, y]) => [Number(c), y.aug.find((z) => z[0] === id)?.[1]]).filter((y) => y[1] != null).sort((y, z) => z[1] - y[1]).slice(0, 8) : [];
-    const inner = `${icon(id, "a")}<span><b>${esc(a[0])}</b><small class="de">${RARITY[a[3]]}${a[1] !== a[0] ? `, ${esc(a[1])}` : ""}</small><small>${esc(a[2])}</small>${arena && x ? `<small class="fits">Passt zu: ${esc(x)}</small>` : ""}</span>`;
-    return `<li class="r${a[3]}">${arena ? `<div class="aug">${inner}</div>` : `<button class="aug" data-aug="${id}" aria-expanded="${open}">${inner}<strong class="num">${x ?? ""}</strong></button>`}
-      ${open ? `<div class="with"><small>Am besten mit</small>${best.map(([c, s]) => `<button data-aram="${c}" title="${esc(name(c))}">${icon(c)}<span>${esc(name(c))} <b class="num">${s}</b></span></button>`).join("")}</div>` : ""}</li>`; };
-  const list = mine.filter(hit), rest = q ? Object.keys(data.augs).map((id) => [Number(id)]).filter((a) => hit(a) && !mine.some((m) => m[0] === a[0])).slice(0, 12) : [], ol = (l) => `<ol class="augs">${l.map(li).join("")}</ol>`;
-  const main = !list.length ? `<p class="note">Kein passendes Augment für ${n}.</p>` : arena && !q ? [2, 1, 0].map((r) => [r, list.filter(([id]) => data.augs[id][3] === r)]).filter(([, l]) => l.length).map(([r, l]) => `<h3>${RARITY[r]}</h3>${ol(l.slice(0, 6))}`).join("") : ol(list.slice(0, q ? 30 : 12));
-  $("augs").innerHTML = `<h2>${arena ? "Passende" : "Beste"} Augments für ${n}</h2>${main}${rest.length ? `<h3>${arena ? "Weitere Treffer" : `Ohne Wertung für ${n}`}</h3>${ol(rest)}` : ""}`;
+    const inner = `${icon(id, "a")}<span><b>${esc(a[0])}</b><small class="de">${RARITY[a[3]]}${a[1] !== a[0] ? `, ${esc(a[1])}` : ""}${!arena && !r.known ? ", nur Kit" : ""}</small><small>${esc(a[2])}</small><small class="fits">${augWhy(r, data)}</small></span>${mark(r.score)}`;
+    return `<li class="r${a[3]}"><div class="aug">${inner}</div><div class="augbtns"><button data-augoffer="${id}" ${st.offer.includes(id) ? "disabled" : ""}>Angeboten</button><button data-augtake="${id}">Habe ich</button>${arena || !r.known ? "" : `<button data-aug="${id}" aria-expanded="${open}">Wer noch?</button>`}</div>
+      ${open ? `<div class="with"><small>Am besten mit</small>${best.map(([c]) => `<button data-aram="${c}" title="${esc(name(c))}">${icon(c)}<span>${esc(name(c))}</span></button>`).join("")}</div>` : ""}</li>`; };
+  const list = augHits(mode), ol = (l) => `<ol class="augs">${l.map(li).join("")}</ol>`;
+  $("augs").innerHTML = `<h2>${q ? "Treffer" : st.own.length ? "Das passt jetzt am besten" : `Beste Augments für ${n}`}</h2>${!list.length ? `<p class="note">Kein Augment gefunden.</p>` : q ? ol(list.slice(0, 18)) : [2, 1, 0].map((r) => [r, list.filter((x) => data.augs[x.id][3] === r)]).filter(([, l]) => l.length).map(([r, l]) => `<h3>${RARITY[r]}</h3>${ol(l.slice(0, 6))}`).join("")}`;
 }
+// Alle noch offenen Augments mit Wertung. Beim Suchen stehen Treffer im Namen vor Treffern in der Beschreibung.
+function augHits(mode) {
+  const data = fun[mode], q = plainText(augQuery), own = augState(mode).own, rank = (id) => { const [en, de, text] = data.augs[id].slice(0, 3).map(plainText); return !q ? 1 : en.startsWith(q) || de.startsWith(q) ? 3 : en.includes(q) || de.includes(q) ? 2 : text.includes(q) ? 1 : 0; };
+  return Object.keys(data.augs).map(Number).filter((id) => !own.includes(id) && rank(id)).map((id) => ({ ...rated(mode, id), hit: rank(id) })).sort((a, b) => b.hit - a.hit || b.score - a.score);
+}
+const offerAug = (mode, id) => { const o = augState(mode).offer; if (!o.includes(id)) setAugs(mode, { offer: [...o, id].slice(-3) }); augQuery = ""; if ($("augq")) $("augq").value = ""; drawAugs(); };
 document.addEventListener("input", (e) => { if (e.target.id === "augq") { augQuery = e.target.value; drawAugs(); } });
+document.addEventListener("keydown", (e) => { if (e.target.id !== "augq" || e.key !== "Enter" || !fun[view()]) return; e.preventDefault(); const hit = augQuery && augHits(view())[0]; if (hit) offerAug(view(), hit.id); });
 
 // ---------- Einstellungen ----------
 function drawSettings() {
@@ -684,7 +718,7 @@ function drawSettings() {
   const thumbs = (g, pick) => { const on = L[g] === "own" ? L[g + "c"] : null;
     return `<div class="thumbs">${[...new Set([RAMMUS, ...(on ? [on] : []), ...own, 711, 103, 84, 238, 412, 222, 54])].filter((id) => champs[id]).slice(0, 8).map((id) => `<button class="t" data-look="${g}" data-v="own" data-c="${id}" aria-label="${esc(name(id))}" title="${esc(name(id))}" aria-pressed="${id === on}">${art(id)}</button>`).join("")}<button data-pick="${pick}">Alle Champions</button></div>`; };
   top("Einstellungen", "Alles ändert sich sofort und bleibt auf diesem Gerät gespeichert.", `<button data-act="look">Zurück auf Standard</button>`);
-  const live = config.live && S.session ? `<section class="box" id="livebox"><h2>Live-Daten</h2><p>Lanepick erkennt laufende Games von selbst, sobald sie laden. Für die Champ Select braucht es zusätzlich einen kleinen Helfer auf deinem Windows-PC, weil Riot sie nur im League Client zeigt.</p>
+  const live = config.live && S.session ? `<section class="box" id="livebox"><h2>Live-Daten</h2><p>Lanepick erkennt laufende Games von selbst, sobald sie laden. Für die Champ Select braucht es zusätzlich einen kleinen Helfer auf deinem Windows-PC, weil Riot sie nur im League Client zeigt. Custom Games erkennt ebenfalls nur der Helfer.</p>
     <label class="check"><input type="checkbox" id="liveon" ${S.liveOn ? "checked" : ""}><span>Draft automatisch ausfüllen</span></label>
     <ol class="numbers"><li>Helfer herunterladen und die Datei <b>lanepick-live.cmd</b> doppelklicken.</li><li>Windows oder der Browser warnt vor der unbekannten Datei. Du kannst sie vorher im Editor ansehen, sie enthält nur lesbaren Text.</li><li>Fenster offen lassen, solange du spielst.</li></ol>
     <div class="row"><button class="main" data-act="helper">${S.helper ? "Helfer neu herunterladen" : "Helfer herunterladen"}</button><span id="helpermsg" role="status"></span></div>
@@ -725,6 +759,7 @@ const ACTIONS = {
   newkey: () => { S.badKey = true; },
   logout: async () => { await api("/logout", {}).catch(() => {}); forget(); },
   next: () => { S.quiz = null; },
+  augreset: () => { setAugs(view(), { own: [], offer: [] }); },
   helper: async () => {
     try {
       const [{ code }, text] = await Promise.all([api("/live/code", {}), fetch("helper.txt").then((x) => x.text())]);
@@ -756,6 +791,9 @@ document.addEventListener("click", async (e) => {
     S.pick = Number(d.choose); draw();
     refocus(b); return;
   }
+  else if (d.augoffer) { offerAug(view(), Number(d.augoffer)); $("augq").focus({ preventScroll: true }); return; }
+  else if (d.augtake) { const id = Number(d.augtake), st = augState(view()); setAugs(view(), { own: [...st.own.filter((x) => x !== id), id].slice(-8), offer: st.offer.includes(id) ? [] : st.offer }); augQuery = ""; $("augq").value = ""; drawAugs(); return; }
+  else if (d.augdrop) { const id = Number(d.augdrop), st = augState(view()); setAugs(view(), { own: st.own.filter((x) => x !== id), offer: st.offer.filter((x) => x !== id) }); drawAugs(); return; }
   else if (d.aug) { S.aug = S.aug === Number(d.aug) ? null : Number(d.aug); return drawAugs(); }
   else if (d.aram) { S.aram = Number(d.aram); augQuery = ""; draw(); $("title").scrollIntoView({ block: "center" }); return; }
   else if (d.kind != null) { S.quizKind = d.kind; draw(); refocus(b); return; }

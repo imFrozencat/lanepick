@@ -31,6 +31,10 @@ const RULES = [
   [/max(imum)? health|bonus health|armor and magic resist|<scaleHealth>|<scaleArmor>|<scaleMR>/i, (c) => c.tank, "Tankiness", -1], [/burn/i, (c) => c.dps && c.ap, "Burn", 0],
   [/melee/i, (c) => !c.rng, "Melee", -4], [/ranged/i, (c) => c.rng, "Range", -4], [/ally|allies/i, (c) => c.support, "Support für den Partner", 0], [/invisib|stealth/i, (c) => c.stealth, "Stealth", 0], [/mana\b/i, (c) => c.ap && !c.tank, "Mana", 0],
 ];
+// ARAM-Augments liegen nur auf Deutsch vor, dafür dieselben Themen mit deutschen Mustern.
+const GERMAN = [["AP", /Fähigkeitsstärke|magische[nr]? Schaden/i], ["AD", /Angriffsschaden|normale[nr]? Schaden|Tödlichkeit|Rüstungsdurchdringung/i], ["Crit", /kritisch/i], ["Auto-Attacks", /Angriffstempo|Treffereffekt|\bAngriffe?n?\b/i], ["Skills", /Fähigkeitstempo|Fähigkeiten|Fähigkeitsschaden|mit (der|einer) Fähigkeit/i],
+  ["kurzer R-Cooldown", /ultimative/i], ["Heal", /\bheil(t|en|st|ung)|Heilung|Omnivampir|Lebensraub/i], ["Shields", /Schild/i], ["Dashes", /Sprint-|Sprung|springst|Blinzeln|Teleport/i], ["CC", /bewegungsunfähig|betäub|festhalten|hochgeschleudert|zurückgestoßen|Massenkontrolle|\bfesselt/i], ["Slows", /verlangsam/i],
+  ["Tankiness", /maximale[sn]? Leben|zusätzliches Leben|Rüstung und Magieresistenz|Rüstung, Magieresistenz/i], ["Burn", /Verbrennung|verbrenn/i], ["Melee", /Nahkämpf/i], ["Range", /Fernkämpf/i], ["Support für den Partner", /Verbündete/i], ["Stealth", /Tarnung|unsichtbar|getarnt/i], ["Mana", /\bMana/i]];
 const has = (kit, t) => kit.s.some((s) => s[2]?.includes(t));
 const main = (id) => Object.entries(meta.lanes).map(([, l]) => l[id]).filter(Boolean).sort((a, b) => b.n - a.n)[0];
 const tagsOf = (ids) => ids.flatMap((i) => rawItems.data[i]?.tags || []), count = (a, t) => a.filter((x) => x === t).length;
@@ -39,11 +43,12 @@ const byName = new Map(Object.entries(rawItems.data).filter(([, i]) => i.maps["3
 const special = Object.entries(rawItems.data).filter(([id, i]) => id.startsWith("44") && i.maps["30"] && i.gold.purchasable && i.gold.total >= 2500);
 for (const id in items) if (items[id].ar) delete items[id];
 
-const out = {}, need = new Set();
+const out = {}, need = new Set(), fits = {};
 for (const [id, c] of Object.entries(champs)) {
   const kit = kits[id], b = main(id)?.build, tags = tagsOf([...(b?.core || []), ...(b?.more || [])]), cool = Number(String(kit.s[3]?.[1]).split("/")[0]);
   const p = { ap: c.dmg === "AP", ad: c.dmg === "AD", crit: count(tags, "CriticalStrike") >= 2, as: count(tags, "AttackSpeed") >= 2 || c.tags[0] === "Marksman", heal: c.heal || has(kit, "Heal"), shield: has(kit, "Shield"), dash: has(kit, "Mobility"), cc: has(kit, "CC"), slow: has(kit, "Slow"),
     tank: c.front || c.tags[0] === "Tank", dps: true, rng: c.rng, support: c.tags[0] === "Support", stealth: has(kit, "Stealth"), ult: cool > 0 && cool <= 100 };
+  fits[id] = [...new Set(RULES.filter(([, ok]) => ok(p)).map(([, , label]) => label))];
   const scored = list.map((x) => {
     const text = `${x.name} ${x.desc} ${x.tooltip || ""}`, why = [];
     let s = x.rarity * 0.01;
@@ -60,6 +65,10 @@ for (const [id, c] of Object.entries(champs)) {
 }
 for (const i of need) items[i] = { name: rawItems.data[i].name.replace(/<[^>]*>/g, ""), gold: rawItems.data[i].gold.total, ar: 1 };
 for (const [id, a] of Object.entries(aram.augs)) a[3] = RARITY[info.get(Number(id))?.rarity] ?? 0;
+
+const tagged = Object.fromEntries(Object.entries(aram.augs).map(([id, a]) => [id, GERMAN.filter(([, re]) => re.test(`${a[1]} ${a[2]}`)).map(([l]) => l)]));
+for (const x of list) tagged[x.id] = RULES.filter(([re]) => re.test(`${x.name} ${x.desc} ${x.tooltip || ""}`)).map(([, , l]) => l);
+await writeFile(root + "data/augs.json", JSON.stringify({ augs: tagged, champs: fits }) + "\n");
 
 const icons = {}, pics = [];
 for (const st of runes) { icons[st.name] = st.id; pics.push([st.id, st.icon]); for (const r of st.slots.flatMap((s) => s.runes)) { icons[r.name] = r.id; pics.push([r.id, r.icon]); } }

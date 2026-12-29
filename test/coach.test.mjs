@@ -55,3 +55,13 @@ test("Lane von +300 bis -300 Gold ist even, ohne Goldstand zählt sie nicht", as
   assert.deepEqual([s.n, s.won, s.even, s.lost], [1, 0, 1, 0]);
   assert.ok(!review(g(), { m1: t({ g14: -300 }) }).bad.some((b) => /Lane/.test(b.text)));
 });
+
+test("Augment-Wertung bleibt zwischen 1 und 100 und wächst mit passenden Augments", async () => {
+  const { rate } = await import("../public/augs.js"), tags = await load("augs"), arena = await load("arena"), aram = await load("aram");
+  const all = (c, data, own = []) => Object.keys(data.augs).map(Number).map((id) => rate(id, { champ: c, own, tags, score: data === aram ? aram.champs[c].aug.find((a) => a[0] === id)?.[1] ?? null : null }));
+  for (const c of Object.keys(arena.champs)) for (const r of [...all(c, arena), ...(aram.champs[c] ? all(c, aram) : [])]) assert.ok(Number.isInteger(r.score) && r.score >= 1 && r.score <= 100, `${c} ${r.id}`);
+  const ap = Object.keys(arena.augs).map(Number).filter((id) => tags.augs[id].includes("AP") && tags.augs[id].includes("Burn")), one = (id, own) => rate(id, { champ: 63, own, tags });
+  assert.ok(ap.length >= 2); assert.ok(one(ap[0], [ap[1]]).score > one(ap[0], []).score); assert.equal(one(ap[0], [ap[1]]).with[0][0], ap[1]);
+  const crit = Object.keys(arena.augs).map(Number).find((id) => tags.augs[id].includes("Crit")); assert.ok(one(crit, []).score < 40, "Crit passt nicht zu Brand");
+  assert.ok(new Set(all(103, arena).map((r) => r.score)).size > 12, "Wertungen unterscheiden sich");
+});

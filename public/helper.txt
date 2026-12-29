@@ -63,7 +63,7 @@ function Get-State($c) {
   $phase = [string](Get-Local "$($c.url)/lol-gameflow/v1/gameflow-phase" $c.auth)
   if ($phase -ne 'ChampSelect' -and $phase -ne 'GameStart' -and $phase -ne 'InProgress' -and $phase -ne 'Reconnect') { $script:game = $null; return @{ phase = 'none' } }
   $mode = ''; $map = 0
-  try { $g = Get-Local "$($c.url)/lol-gameflow/v1/session" $c.auth; $mode = [string]$g.gameData.queue.gameMode; $map = [int]$g.map.id } catch { }
+  try { $g = Get-Local "$($c.url)/lol-gameflow/v1/session" $c.auth; $mode = [string]$g.gameData.queue.gameMode; $map = [int]$g.map.id; if (-not $mode) { $mode = [string]$g.map.gameMode } } catch { }
   if ($phase -eq 'ChampSelect') {
     $script:game = $null
     $s = Get-Local "$($c.url)/lol-champ-select/v1/session" $c.auth
@@ -81,6 +81,8 @@ function Get-State($c) {
   try {
     $list = @(Get-Local "$live/liveclientdata/playerlist" $null | ForEach-Object { $_ })
     $name = [string](Get-Local "$live/liveclientdata/activeplayername" $null)
+    # Custom Games haben keine Queue. Modus und Map kennt dann das Spiel selbst.
+    if (-not $mode -or -not $map) { $st = Get-Local "$live/liveclientdata/gamestats" $null; $mode = [string]$st.gameMode; $map = [int]$st.mapNumber }
   } catch { return $null }
   $me = $list | Where-Object { $_.riotId -eq $name -or $_.summonerName -eq $name } | Select-Object -First 1
   if (-not $me) { return $null }

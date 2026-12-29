@@ -277,6 +277,11 @@ dialog::backdrop{background:rgba(8,6,16,.6)}
 .is-foe small:first-child,.is-foe h2{color:color-mix(in srgb,var(--foe) 55%,#fff)}.is-foe small:first-child{font-weight:600}.vside.is-foe b{color:color-mix(in srgb,var(--foe) 55%,#fff)}
 #foeslots img,[data-drop=foes] img,.slotline.is-foe img{box-shadow:0 0 0 2px var(--foe)}
 .slotline.is-foe:has(>img){border:0;box-shadow:none}
+.likely{display:flex;flex-wrap:wrap;gap:10px}.likely button{display:flex;align-items:center;gap:10px;padding:6px 14px 6px 6px;text-align:start}.likely img{width:42px;height:42px;border-radius:11px}.likely small{display:block}.foe a.button{display:flex;justify-content:center;text-align:center;margin-top:6px}
+#myaugs{margin-bottom:22px}.own{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}.own li{display:flex;align-items:center;gap:10px;background:var(--field);border-radius:14px;padding:6px 8px}.own img{width:40px;height:40px;border-radius:10px}.own button,.offer [data-augdrop]{background:none;font-weight:400;padding:6px 8px}
+.offer{display:grid;gap:10px;margin:10px 0 14px}.offer li{display:flex;align-items:center;gap:14px;background:var(--field);border-radius:16px;padding:10px 14px}.offer li>div{flex:1;min-width:0}.offer img{width:52px;height:52px;border-radius:13px;flex:none}.offer small{display:block}.offer .best{box-shadow:0 0 0 2px var(--acc)}
+.mark{display:grid;justify-items:center;min-width:62px;text-align:center;color:var(--ink)}.mark b.num{font-size:26px;line-height:1.1}.mark small{font-size:12px;font-weight:400;margin:0!important;color:var(--soft)}.mark.hi b{color:var(--up)}.mark.lo b{color:var(--down)}
+.augbtns{display:flex;flex-wrap:wrap;gap:8px;padding:0 14px 12px 84px}.augbtns button{font-size:14px;padding:6px 14px}
 /* Du links, Gegner rechts, auch auf schmalen Fenstern */
 .duel .answers.withitem{grid-template-columns:repeat(2,minmax(0,1fr))}
 .duel{grid-template-columns:clamp(230px,17vw,320px) minmax(0,1fr) clamp(230px,17vw,320px)}
@@ -308,6 +313,7 @@ dialog::backdrop{background:rgba(8,6,16,.6)}
   .versus{grid-template-columns:1fr 1fr;gap:10px}.mid{grid-column:1/-1;order:3;display:flex;justify-content:center;align-items:baseline;gap:12px}.vside{min-height:170px}.vside>div{padding:44px 10px 10px;grid-template-columns:minmax(0,1fr);gap:4px}.vside b{font-size:20px}
   .box,.phases>li{padding:16px}.intro,.phases,.tabbody,.grid2,.grid3,.stack,.jungle{gap:14px}
   .meters li{grid-template-columns:minmax(0,6.8rem) minmax(0,1fr) minmax(0,4.6rem);gap:10px;font-size:15px}
+  .offer li{flex-wrap:wrap}.offer li>div{flex:1 1 55%}.offer [data-augtake]{flex:1}.augbtns{padding-left:14px}#v-aram .find~.soft,#v-arena .find~.soft{order:1}
   .tabs{display:grid;grid-template-columns:1fr 1fr}.drafthead>*{width:100%}#dtabs{grid-template-columns:repeat(4,1fr);gap:6px}#dtabs button{font-size:14px}#flip{flex-wrap:nowrap;overflow-x:auto;padding:3px}#flip button{flex:none}.tabs button{padding-inline:6px}
   .tiles{grid-template-columns:1fr 1fr}.danger{gap:2px}.order small{font-size:11px}
   #v-anmeldung{padding:34vh 16px 16px;align-items:flex-end}.formbox{padding:22px;gap:14px;max-width:none}

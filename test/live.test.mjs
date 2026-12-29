@@ -18,9 +18,9 @@ test("Rollen werden nach üblicher Lane verteilt, bekannte Rollen und Smite gehe
   assert.deepEqual(guessRoles([{ c: 0 }], lanes), {});
 });
 test("Champ Select füllt Lane, Gegner, Partner und Bans", () => {
-  const d = fromLive({ me: { c: 222, l: "BOTTOM" }, allies: [{ c: 412, l: "UTILITY" }, { c: 0, l: "TOP" }], foes: [{ c: 51 }, { c: 89 }, { c: 0 }], bans: [1] }, lanes, "TOP");
+  const d = fromLive({ me: { c: 222, l: "BOTTOM" }, allies: [{ c: 412, l: "UTILITY" }, { c: 0, l: "TOP" }], foes: [{ c: 51 }, { c: 89 }, { c: 0 }, { c: 0 }, { c: 0 }], bans: [1] }, lanes, "TOP");
   assert.deepEqual(d, { lane: "BOTTOM", pick: 222, enemy: 51, foe2: 89, mate: 412, jgl: null, bans: [1], allies: [], foes: [] });
-  const half = fromLive({ me: { c: 0, l: "BOTTOM" }, allies: [], foes: [{ c: 89 }], bans: [] }, lanes, "TOP");
+  const half = fromLive({ me: { c: 0, l: "BOTTOM" }, allies: [], foes: [{ c: 89 }, { c: 0 }, { c: 0 }, { c: 0 }, { c: 0 }], bans: [] }, lanes, "TOP");
   assert.deepEqual([half.enemy, half.foe2, half.mate], [null, 89, null]);
 });
 test("Duo zählt nur mit Partner und bleibt begrenzt", () => {
@@ -79,5 +79,13 @@ test("Der Helfer fasst keinen Prozess und keinen Speicher an und liest nur", asy
   assert.doesNotMatch(code, /Get-Process|Win32_|CimInstance|WmiObject|Diagnostics\.Process|DllImport|Start-Process|ReadProcess|OpenProcess|SendKeys|RunAs/i);
   assert.deepEqual([...new Set(code.match(/-Method \w+/g))], ["-Method Post"], "schreiben nur an Lanepick");
   assert.equal(code.match(/-Method Post/g).length, 1);
-  assert.deepEqual([...new Set(code.match(/\/(lol-|liveclientdata)[\w\/-]+/g))].sort(), ["/liveclientdata/activeplayername", "/liveclientdata/playerlist", "/lol-champ-select/v1/session", "/lol-gameflow/v1/gameflow-phase", "/lol-gameflow/v1/session"]);
+  assert.deepEqual([...new Set(code.match(/\/(lol-|liveclientdata)[\w\/-]+/g))].sort(), ["/liveclientdata/activeplayername", "/liveclientdata/gamestats", "/liveclientdata/playerlist", "/lol-champ-select/v1/session", "/lol-gameflow/v1/gameflow-phase", "/lol-gameflow/v1/session"]);
+});
+
+test("Custom Games: 1v1 ohne Rollen findet immer den Gegner", () => {
+  const one = (c, e) => fromLive({ phase: "game", me: { c, l: "" }, allies: [], foes: [{ c: e, l: "" }], bans: [] }, lanes, "MIDDLE");
+  for (const [c, e] of [[103, 84], [103, 412], [222, 89], [266, 64], [64, 254]]) { const d = one(c, e); assert.equal(d.enemy, e, `${c} ${e}`); assert.deepEqual([d.foe2, d.foes], [null, []]); }
+  const duo = fromLive({ phase: "game", me: { c: 222, l: "" }, allies: [{ c: 412, l: "" }], foes: [{ c: 89, l: "" }, { c: 51, l: "" }], bans: [] }, lanes, "TOP");
+  assert.deepEqual([duo.lane, duo.mate, duo.enemy, duo.foe2], ["BOTTOM", 412, 51, 89]);
+  assert.equal(fromLive({ phase: "select", me: { c: 103, l: "" }, allies: [], foes: [], bans: [] }, lanes, "TOP").enemy, null);
 });

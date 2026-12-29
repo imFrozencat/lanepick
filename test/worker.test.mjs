@@ -93,6 +93,10 @@ test("Live: Helfer schreibt mit eigenem Code, gespeichert werden nur Champions u
   assert.equal((await push({ phase: "quatsch" })).status, 400);
   assert.equal((await push({ phase: "select", mode: "CLASSIC", map: 11, me: { c: 103, l: "middle", name: "Geheim" }, allies: [{ n: "MonkeyKing", l: "TOP" }], foes: [{ c: 84, l: "" }, { c: 999999 }], bans: [1, 999999] })).status, 200);
   assert.deepEqual((await api("/live")).body.live, { phase: "select", mode: "rift", me: { c: 103, l: "MIDDLE" }, allies: [{ c: 62, l: "TOP" }], foes: [{ c: 84, l: "" }, { c: 0, l: "" }], bans: [1] });
+  for (const [m, map, want] of [["", 11, "rift"], ["PRACTICETOOL", 11, "rift"], ["", 0, "rift"], ["", 12, "aram"], ["KIWI", 12, "aram"], ["CHERRY", 30, "arena"]]) {
+    await push({ phase: "game", mode: m, map, me: { n: "Ahri", l: "NONE" }, allies: [], foes: [{ n: "Annie", l: "" }], bans: [] });
+    const { live } = (await api("/live")).body; assert.deepEqual([live.mode, live.me.l, live.foes[0].c], [want, "", 1], `${m} ${map}`);
+  }
   const next = (await api("/live/code", {})).body.code;
   assert.equal((await push({ phase: "none" })).status, 401, "ein neuer Code macht den alten ungültig");
   assert.equal((await push({ phase: "none" }, next)).status, 200);

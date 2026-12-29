@@ -20,7 +20,9 @@ export function fromLive(d, lanes, lane) {
   const role = ROLES.includes(d.me?.l) ? d.me.l : null;
   const mine = role || Object.entries(guessRoles([d.me || {}, ...d.allies], lanes)).find(([, c]) => c === d.me?.c)?.[0] || lane;
   const foe = guessRoles(d.foes, lanes), ally = guessRoles([{ ...d.me, l: mine }, ...d.allies], lanes), p = PARTNER[mine];
-  const enemy = foe[mine] || null, foe2 = (p && foe[p]) || null, mate = (p && ally[p]) || null;
-  return { lane: mine, pick: d.me?.c || null, enemy, foe2, mate, jgl: foe.JUNGLE || null, bans: d.bans || [],
+  // Custom Games mit weniger als fünf Gegnern, zum Beispiel 1v1: Wer da ist, ist dein Gegner, auch wenn er sonst woanders spielt.
+  const few = d.foes.length < 5 ? d.foes.map((x) => x.c).filter(Boolean) : [];
+  const enemy = foe[mine] || few.find((c) => c !== (p && few.length > 1 ? foe[p] : 0)) || null, foe2 = (p && foe[p] !== enemy && foe[p]) || null, mate = (p && ally[p]) || null;
+  return { lane: mine, pick: d.me?.c || null, enemy, foe2, mate, jgl: (foe.JUNGLE !== enemy || mine === "JUNGLE") && foe.JUNGLE || null, bans: d.bans || [],
     allies: d.allies.map((x) => x.c).filter((c) => c && c !== mate), foes: d.foes.map((x) => x.c).filter((c) => c && c !== enemy && c !== foe2) };
 }
