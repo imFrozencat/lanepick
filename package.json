@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "data": "node scripts/build-data.mjs && node scripts/colors.mjs && node scripts/build-aram.mjs && node scripts/build-duo.mjs && node scripts/build-arena.mjs",
+    "data": "NODE_USE_ENV_PROXY=1 node scripts/build-data.mjs && node scripts/colors.mjs && node scripts/build-aram.mjs && node scripts/build-duo.mjs && node scripts/build-arena.mjs && node scripts/build-patch.mjs",
     "test": "node --test \"test/*.test.mjs\""
   },
   "devDependencies": {

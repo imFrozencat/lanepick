@@ -12,6 +12,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS todo (player TEXT, match TEXT, PRIMARY KEY (player, match)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS skipped (player TEXT, match TEXT, PRIMARY KEY (player, match)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS online (lane TEXT, champ INTEGER, ts INTEGER, patch TEXT, data TEXT, PRIMARY KEY (lane, champ)) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS history (lane TEXT, champ INTEGER, patch TEXT, wr REAL, n INTEGER, PRIMARY KEY (lane, champ, patch)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS helpers (code TEXT PRIMARY KEY, player TEXT) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS live (player TEXT PRIMARY KEY, ts INTEGER, data TEXT) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS advice (key TEXT PRIMARY KEY, ts INTEGER, data TEXT) WITHOUT ROWID`,
@@ -230,7 +231,9 @@ async function gamesOf(env, id) {
 
 async function online(env) {
   const { results } = await env.DB.prepare("SELECT lane, champ, ts, patch, data FROM online").all();
-  return { rows: results.map((r) => ({ ...r, data: JSON.parse(r.data) })) };
+  // Letzter Stand aus einem älteren Patch, für den Patch-Check
+  const old = (await env.DB.prepare("SELECT h.lane, h.champ, MAX(h.patch) AS patch, h.wr, h.n FROM history h JOIN online o ON o.lane = h.lane AND o.champ = h.champ WHERE h.patch < o.patch GROUP BY h.lane, h.champ").all()).results;
+  return { rows: results.map((r) => ({ ...r, data: JSON.parse(r.data) })), prev: Object.fromEntries(old.map((h) => [h.lane + h.champ, [h.patch, h.wr, h.n]])) };
 }
 
 // Zeitverlauf eines eigenen Spiels. Wird nur durchgereicht, nicht gespeichert.
@@ -272,6 +275,7 @@ async function refresh(env) {
     const s = readStats(d, j.lane);
     if (!s) throw new Error("keine Werte");
     await env.DB.prepare(save).bind(j.lane, j.id, Date.now(), patchOf(s.patch), JSON.stringify({ wr: s.wr, n: s.n, len: s.len, vs: s.vs, build, duo })).run();
+    if (patchOf(s.patch)) await env.DB.prepare("INSERT OR REPLACE INTO history VALUES (?,?,?,?,?)").bind(j.lane, j.id, patchOf(s.patch), s.wr, s.n).run();
   } catch (e) {
     console.log("Auffrischen fehlgeschlagen:", j.lane, champs[j.id].op, e.message);
     // Hinten anstellen, damit ein kaputter Eintrag die anderen nicht aufhält.

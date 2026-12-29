@@ -38,15 +38,16 @@
     <div id="v-draft" class="split">
       <aside>
         <section class="foe" id="foe" aria-label="Gegner"></section>
-        <section class="slots" id="slots" aria-label="Weitere Picks und Bans"></section>
+        <section class="slots" id="slots" aria-label="Partner und zuletzt angesehene Gegner"></section>
         <label class="check"><input type="checkbox" id="onlymine"><span>Nur meine Champions</span></label>
         <button data-pick="pool">Champion-Pool bearbeiten</button>
       </aside>
       <div class="main-col">
-        <ol id="ranking" class="cards"></ol>
-        <button id="more">Mehr anzeigen</button>
-        <section id="needs" class="box"></section>
-        <section id="detail" aria-live="polite"></section>
+        <div class="drafthead"><div class="tabs" id="dtabs" role="group" aria-label="Bereich im Draft"></div><div id="chosen" aria-live="polite"></div></div>
+        <div data-panel="picks"><ol id="ranking" class="cards"></ol><button id="more">Mehr anzeigen</button></div>
+        <div data-panel="bans" hidden><section class="box slots" id="banslots" aria-label="Gebannte Champions"></section><section id="bans" class="box"></section></div>
+        <div data-panel="team" hidden><section class="box slots" id="teamslots" aria-label="Beide Teams"></section><section id="needs" class="box"></section></div>
+        <div data-panel="build" hidden><div id="flip" role="group" aria-label="Champion wechseln"></div><section id="detail"></section></div>
       </div>
     </div>
     <div id="v-spielplan" hidden></div>

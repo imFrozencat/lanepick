@@ -1,0 +1,44 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { review, GOALS, progress, suggestGoal, monday, bans, together, botDuos, patchCheck } from "../public/coach.js";
+import { mergeMeta, LANES } from "../public/score.js";
+const load = async (f) => JSON.parse(await readFile(new URL(`../public/data/${f}.json`, import.meta.url)));
+const [meta, patch, champs] = await Promise.all(["meta", "patch", "champs"].map(load)), lanes = mergeMeta(meta);
+const g = (o = {}) => ({ match: "m1", ts: 0, lane: "MIDDLE", champ: 103, enemy: 84, win: 1, k: 5, d: 2, a: 5, csd: 0, x: { s: 100, kp: 0.5, cw: 2 }, ...o });
+const t = (o = {}) => ({ g10: 0, g14: 0, c10: 0, deaths: [], ganked: [], solo: [0, 0], ...o });
+
+test("Rückblick nennt Gründe und ein passendes Ziel", () => {
+  const r = review(g({ win: 0, d: 9 }), { m1: t({ g14: -900, c10: -20, deaths: [3, 5, 9], ganked: [3], solo: [0, 2] }) });
+  assert.equal(r.bad.length, 4); assert.ok(GOALS[r.next]); assert.match(JSON.stringify(r.bad), /900 Gold/);
+  assert.match(review(g({ win: 0 }), { m1: t({ g14: 800 }) }).story, /Game verloren/);
+  assert.ok(GOALS[review(g({ x: null, d: null }), {}).next], "auch ohne Details");
+});
+test("Wochenziel zählt ab Montag und lässt Games ohne Daten aus", () => {
+  const now = new Date(2026, 11, 30, 12).getTime(), m = monday(now);
+  assert.equal(new Date(m).getDay(), 1); assert.equal(new Date(monday(new Date(2026, 11, 27, 23).getTime())).getDate(), 21);
+  const p = progress("deaths", [g({ ts: m + 1, d: 5 }), g({ ts: m + 2, d: 6 }), g({ ts: m - 1, d: 1 }), g({ ts: m + 3, d: null })], {}, now);
+  assert.deepEqual([p.week, p.done, p.last], [[true, false], 1, { n: 1, rate: 100 }]);
+  assert.deepEqual(progress("early", [g({ ts: m + 1 }), g({ match: "b", ts: m + 2 })], { m1: t({ deaths: [4, 9, 12] }) }, now).week, [false]);
+  assert.equal(suggestGoal(Array.from({ length: 8 }, (_, i) => g({ ts: i, x: { cw: 0, kp: 0.9 } })), {}), "wards");
+});
+test("Bannempfehlung: eigene Losses zählen, Gebanntes und eigene Picks fehlen", () => {
+  for (const [lane] of LANES) { const b = bans({ lanes, lane, games: [] }); assert.ok(b.length >= 3 && b.every((x) => x.wr < 50 && x.share >= 0.4), lane); }
+  const games = Array.from({ length: 12 }, () => g({ win: 0, enemy: 238 }));
+  const b = bans({ lanes, lane: "MIDDLE", games, pick: 103 });
+  assert.equal(b[0].id, 238); assert.ok(!b.some((x) => x.id === 103));
+  assert.ok(!bans({ lanes, lane: "MIDDLE", games, blocked: [238] }).some((x) => x.id === 238));
+});
+test("Duo-Finder zählt nur gemeinsame Games auf derselben Seite", () => {
+  const a = [g({ match: "1" }), g({ match: "2", win: 0 }), g({ match: "3" })], b = [g({ match: "1", champ: 64 }), g({ match: "2", champ: 64, win: 1, x: { s: 200 } }), g({ match: "9" })];
+  const r = together(a, b); assert.deepEqual([r.all.n, r.combos[0].a, r.combos[0].b], [1, 103, 64]);
+  const adc = Array(4).fill(g({ lane: "BOTTOM", champ: 222 })), sup = Array(4).fill(g({ lane: "UTILITY", champ: 412 }));
+  assert.deepEqual(botDuos(lanes, adc, sup).map((x) => [x.a, x.b, x.la]), [[222, 412, "BOTTOM"]]); assert.equal(botDuos(lanes, sup, adc)[0].la, "UTILITY");
+});
+test("Patch-Check vergleicht Winrates erst mit einem älteren Patch", () => {
+  const rows = (p) => ({ rows: [{ lane: "MIDDLE", champ: 103, patch: p, data: { wr: 53, n: 9000, vs: {} } }] }), one = (l) => patchCheck([103], { lanes: l, lane: "MIDDLE", patch })[0];
+  assert.equal(one(mergeMeta(meta, rows(meta.patch))).diff, null);
+  assert.equal(one(mergeMeta(meta, rows("27.01"))).old.patch, meta.patch);
+  assert.ok(Math.abs(one(mergeMeta(meta, { ...rows("27.02"), prev: { MIDDLE103: ["27.01", 50, 8000] } })).diff - 3) < 1e-9);
+  for (const [id, l] of Object.entries(patch.champs)) { assert.ok(champs[id] && l.length); for (const [x, d] of l) assert.ok(/ → /.test(x) && !/NaN|undefined|#/.test(x) && Math.abs(d) <= 1, x); }
+});

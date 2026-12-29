@@ -12,15 +12,17 @@ export function tally(rows) {
 }
 
 // Mitgelieferte Statistik; frischere Zeilen vom Server ersetzen sie.
+// prev = [Patch, Winrate, Games] aus dem Patch davor, sobald es einen Vergleich gibt.
 export function mergeMeta(base, live) {
-  const lanes = {}, fresh = {};
-  for (const r of live?.rows || []) (fresh[r.lane] ??= {})[r.champ] = r.data;
+  const lanes = {}, fresh = {}, patch = {};
+  for (const r of live?.rows || []) ((fresh[r.lane] ??= {})[r.champ] = r.data), (patch[r.lane + r.champ] = r.patch);
+  const before = (lane, id) => { const h = live?.prev?.[lane + id], b = base?.lanes?.[lane]?.[id], now = patch[lane + id]; return h && h[0] < now ? h : b && now && base.patch < now ? [base.patch, b.wr, b.n] : undefined; };
   for (const [lane] of LANES) {
     lanes[lane] = {};
     for (const [id, c] of Object.entries({ ...base?.lanes?.[lane], ...fresh[lane] })) {
       const vs = {};
       for (const [e, [wr, n]] of Object.entries(c.vs || {})) vs[e] = { n, w: (wr * n) / 100 };
-      lanes[lane][id] = { n: c.n, w: (c.wr * c.n) / 100, vs, build: { ...base?.lanes?.[lane]?.[id]?.build, ...c.build }, len: c.len, duo: c.duo || base?.lanes?.[lane]?.[id]?.duo };
+      lanes[lane][id] = { n: c.n, w: (c.wr * c.n) / 100, vs, build: { ...base?.lanes?.[lane]?.[id]?.build, ...c.build }, len: c.len, prev: before(lane, id), duo: c.duo || base?.lanes?.[lane]?.[id]?.duo };
     }
   }
   return lanes;

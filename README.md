@@ -38,6 +38,10 @@ Offene Seiten holen alle fünf Minuten neue Games, Gruppe und Winrates.
 
 Tipps zu Notizen (`public/notes.js`) und Quizfragen (`public/quiz.js`) entstehen im Browser aus Skill-Daten, Winrates und Faustregeln, ohne KI. Einschätzungen sind auf der Seite als solche markiert.
 
+## Coaching
+
+`public/coach.js` rechnet Rückblick, Wochenziel, Bannempfehlung, Duo-Finder und Patch-Check im Browser aus. `scripts/build-patch.mjs` vergleicht dafür Grund- und Skillwerte der letzten beiden Patches. Der Server merkt sich die Winrates je Patch, deshalb gibt es den Winrate-Vergleich ab dem nächsten Patch.
+
 ## Entwickeln
 
 ```bash
